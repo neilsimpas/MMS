@@ -405,8 +405,15 @@
       '<div class="scroll"><table style="min-width:1200px"><thead><tr><th>Req. date</th><th>Purchase Req.</th><th>Item</th><th>Purchase Order</th><th>Material no.</th><th>Short text</th><th style="text-align:right">Valuation price</th><th style="text-align:right">Qty</th><th>UoM</th><th style="text-align:right">Total price</th><th>Currency</th><th>Section</th></tr></thead><tbody>' + (body || '<tr><td colspan="12" class="empty">No purchase request items match these filters.</td></tr>') + '</tbody></table></div>' +
       '<div class="small muted" style="padding:12px 18px;border-top:1px solid var(--line)">Showing ' + rows.length + ' PR items · “Non-stock” items have no material number · Sample data</div></div>');
   }
+  // back link goes to the screen the user came from (Purchase Approval or PR Conversion), else the PR list
+  function prBack() {
+    var f = ui.from;
+    if (f === '#/pr-approval') return backLink(f, 'Back to Purchase Approval');
+    if (f === '#/pr-conversion') return backLink(f, 'Back to PR Conversion Request');
+    return backLink('#/prs', 'Back to Purchase Requests');
+  }
   function viewPrDetail(pr) {
-    var r = D.purchaseRequest(pr); if (!r) return shell('prs', backLink('#/prs', 'Back to Purchase Requests') + '<div class="card"><h2>Purchase request not found</h2></div>');
+    var r = D.purchaseRequest(pr); if (!r) return shell('prs', prBack() + '<div class="card"><h2>Purchase request not found</h2></div>');
     var h = r.header, pos = []; r.items.forEach(function (i) { if (i.po && pos.indexOf(i.po) < 0) pos.push(i.po); });
     var wo = h.wo ? D.workOrder(h.wo) : null;
     var head = '<div class="card" style="gap:12px"><h1>Display Purchase Req. ' + esc(pr) + '</h1></div>';
@@ -419,7 +426,7 @@
       '<pre style="white-space:pre-wrap;font:inherit;font-size:13px;margin:0;padding:10px 12px;background:var(--bg,#F5F6F8);border:1px solid var(--line);border-radius:6px;min-height:120px">' + (cur.longText ? esc(cur.longText) : '<span class="muted">No long text for this item.</span>') + '</pre></section>';
     var linked = '<section class="card tight"><h2>Linked documents</h2>' + (pos.map(function (p) { var o = D.purchaseOrder(p); return docBox('#/po/' + p, 'PO ' + p, 'Purchase order · ' + fmtD(o.date) + ' · ' + o.items.length + ' item' + (o.items.length === 1 ? '' : 's'), ''); }).join('') || '<div class="muted">No purchase order yet.</div>') +
       (wo ? docBox('#/wo/' + wo.wo, 'WO ' + wo.wo, esc(wo.title), ' ' + pill(wo.status, WS[wo.status] || GREY)) : '') + '</section>';
-    return shell('prs', backLink('#/prs', 'Back to Purchase Requests') + head + '<div class="cols"><div class="l">' + items + itemText + details + '</div><aside class="r">' + linked + '</aside></div>');
+    return shell('prs', prBack() + head + '<div class="cols"><div class="l">' + items + itemText + details + '</div><aside class="r">' + linked + '</aside></div>');
   }
 
   function viewPoList() {
@@ -523,7 +530,7 @@
     eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>', check: '<path d="M20 6 9 17l-5-5"/>',
     doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/>', plus: '<path d="M12 5v14M5 12h14"/>'
   };
-  function menuItem(act, id, ic, label, red) { return '<button type="button" role="menuitem" data-act="' + act + '" data-id="' + esc(id) + '" style="display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;cursor:pointer;text-align:left;min-height:40px;padding:0 12px;font:inherit;font-size:14px;color:' + (red ? '#B91C1C' : '#374151') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ic + '</svg>' + label + '</button>'; }
+  function menuItem(act, id, ic, label, red, off) { return '<button type="button" role="menuitem"' + (off ? ' disabled aria-disabled="true"' : '') + ' data-act="' + act + '" data-id="' + esc(id) + '" style="display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;cursor:' + (off ? 'not-allowed' : 'pointer') + ';text-align:left;min-height:40px;padding:0 12px;font:inherit;font-size:14px;color:' + (off ? '#9CA3AF' : red ? '#B91C1C' : '#374151') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ic + '</svg>' + label + '</button>'; }
   function isApprover() { return D.account().level === 'superintendent'; }
   function ioList() { var me = D.account(); return window.SAP.ios.filter(function (x) { return me.scopeAll || me.group === x.group; }); }
   function ioLeft(x) { return x.budget - D.prApprovals().filter(function (r) { return r.io === x.io && ['Approved', 'For PR conversion', 'PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0; }).reduce(function (s, r) { return s + r.amount; }, 0); }
@@ -620,22 +627,28 @@
     if (r.status === 'Returned to requestor') return r.remarks || '';
     return '';
   }
+  // PR_Item reference; opens the SAP purchase request when it exists in the data
+  function prLink(r) {
+    if (!r.prNo) return '';
+    var t = r.prNo + '_' + String(r.prItem).replace(/^0+/, '');
+    return D.purchaseRequest(r.prNo) ? '<a href="#/pr/' + esc(r.prNo) + '">' + esc(t) + '</a>' : esc(t);
+  }
   function viewPrConversion() {
     var rows = D.prApprovals().filter(function (r) { return r.conv && ['For PR conversion', 'PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0; }).sort(function (a, b) { return b.date.localeCompare(a.date) || b.id.localeCompare(a.id); });
     var resItem = function (r) { return String(r.conv.items).split(/[,;\s]+/).filter(Boolean).map(function (i) { return r.conv.res + '_' + i; }).join(', '); };
-    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id.replace(/^PRA/, 'PRC')) + '</td><td style="white-space:nowrap">' + fmtD(r.date) + '</td><td class="mono">' + esc(resItem(r)) + '</td><td class="mono">' + esc(r.mat || '') + '</td><td class="desc">' + esc(r.text) + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + esc(r.poNo ? r.poNo + '_' + r.poItem : r.prNo ? r.prNo + '_' + String(r.prItem).replace(/^0+/, '') : '') + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
+    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id.replace(/^PRA/, 'PRC')) + '</td><td style="white-space:nowrap">' + fmtD(r.date) + '</td><td class="mono">' + esc(resItem(r)) + '</td><td class="mono">' + (r.mat ? link('#/material/' + esc(r.mat), esc(r.mat)) : '') + '</td><td class="desc">' + esc(r.text) + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + prLink(r) + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
     var pmr = ui.pmenu && rows.filter(function (x) { return x.id === ui.pmenu.id; })[0], pmi = pmr ? (pmr.status === 'For PR conversion' ? [['pra-m-pr', ICO.doc, 'Convert to PR']] : []).concat([['pra-review', ICO.eye, 'View details']]) : [];
-    var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2]); }).join('') + '</div>' : '';
+    var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2], false, m[3]); }).join('') + '</div>' : '';
     return shell('prc', '<div class="f"><span class="small muted">Purchasing</span><h1>PR Conversion Request</h1></div>' +
-      '<div class="tablecard"><div class="scroll"><table class="vmid" style="min-width:900px"><thead><tr><th>PRC#</th><th>Date</th><th>Reservation_Item#</th><th>Material #</th><th style="width:320px">Description</th><th style="text-align:right">Qty</th><th>Status</th><th>PR/PO</th><th></th></tr></thead><tbody>' + (body || '<tr><td colspan="9" class="empty">No requests for conversion yet.</td></tr>') + '</tbody></table></div></div>' + pm);
+      '<div class="tablecard"><div class="scroll"><table class="vmid" style="min-width:900px"><thead><tr><th>PRC#</th><th>Date</th><th>Reservation_Item#</th><th>Material #</th><th style="width:320px">Description</th><th style="text-align:right">Qty</th><th>Status</th><th>PR</th><th></th></tr></thead><tbody>' + (body || '<tr><td colspan="9" class="empty">No requests for conversion yet.</td></tr>') + '</tbody></table></div></div>' + pm);
   }
   function viewPrApproval() {
     var pa = ui.pa = ui.pa || { q: '', st: '', sort: '', dir: 1 };
     var reqs = D.prApprovals().filter(function (r) { return D.inScope(r.sec); });
-    reqs.forEach(function (r) { r.ref = r.poNo ? r.poNo + '_' + r.poItem : r.prNo ? r.prNo + '_' + String(r.prItem).replace(/^0+/, '') : ''; });   // PO_Item once a PO exists, else PR_Item
+    reqs.forEach(function (r) { r.ref = r.prNo ? r.prNo + '_' + String(r.prItem).replace(/^0+/, '') : ''; });   // PR_Item only, even after a PO exists
     var count = function (st) { return reqs.filter(function (r) { return r.status === st; }).length; };
     var sts = pa.st ? pa.st.split(',') : [], qq = pa.q.trim().toLowerCase();
-    var rows = reqs.filter(function (r) { return (!sts.length || sts.indexOf(r.status) >= 0) && (!qq || [r.id, r.mat, r.text, r.io, r.status, r.ref].join(' ').toLowerCase().indexOf(qq) >= 0); });
+    var rows = reqs.filter(function (r) { return (!sts.length || sts.indexOf(r.status) >= 0) && (!qq || [r.id, r.mat, r.text, r.by, r.sec, r.io, r.status, r.ref].join(' ').toLowerCase().indexOf(qq) >= 0); });
     rows.sort(function (a, b) {
       if (pa.sort) { var x = a[pa.sort], y = b[pa.sort], c = typeof x === 'number' || typeof y === 'number' ? (x || 0) - (y || 0) : String(x || '').localeCompare(String(y || ''), undefined, { numeric: true }); if (c) return c * pa.dir; }
       return b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
@@ -648,22 +661,24 @@
     var hasF = !!(pa.q.trim() || pa.st), clearBtn = hasF ? '<button type="button" class="btn" data-act="pa-clear" style="height:32px;padding:0 12px;font-size:13px">Clear filters</button>' : '';
     var sup = D.account().level === 'supervisor';
     var empty = !reqs.length ? 'No purchase requests yet.' + (sup ? ' Click <b>New request</b> to start.' : ' Requests from supervisors will appear here.') : 'No requests match your search or filters. ' + clearBtn;
-    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + '</td><td class="mono">' + esc(r.mat || '') + '</td><td class="desc">' + esc(r.text) + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td style="text-align:right">' + amt(r.amount) + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + esc(r.io || '') + '</td><td class="mono">' + esc(r.ref) + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
+    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + '</td><td class="mono">' + (r.mat ? link('#/material/' + esc(r.mat), esc(r.mat)) : '') + '</td><td class="desc">' + esc(r.text) + '</td><td>' + esc(r.by || '') + '</td><td style="white-space:nowrap">' + esc(r.sec || '') + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td style="text-align:right">' + amt(r.amount) + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + esc(r.io || '') + '</td><td class="mono">' + prLink(r) + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
     var pmr = ui.pmenu && reqs.filter(function (x) { return x.id === ui.pmenu.id; })[0], pmi = [];
     if (pmr) {
       if (D.account().level === 'supervisor') {
-        if (pmr.status === 'Pending approval') pmi = [['pra-m-edit', ICO.pen, 'Edit'], ['pra-review', ICO.eye, 'View details']];
-        else if (pmr.status === 'Approved' && pmr.mat && !pmr.conv) pmi = [['pra-m-conv', ICO.doc, 'Request PR conversion']];
-        else if (pmr.status === 'Approved' && !pmr.mat) pmi = [['pra-m-cp', ICO.plus, 'Create PR']];
+        var pend = pmr.status === 'Pending approval';
+        pmi = [[pend ? 'pra-m-edit' : 'pra-review', ICO.pen, 'Edit', !pend]];
+        if (pmr.status === 'Approved' && pmr.mat && !pmr.conv) pmi.push(['pra-m-conv', ICO.doc, 'Request PR conversion']);
+        else if (pmr.status === 'Approved' && !pmr.mat) pmi.push(['pra-m-cp', ICO.plus, 'Create PR']);
+        pmi.push(['pra-review', ICO.eye, 'View details']);
       }
       else if (pmr && isApprover() && pmr.status === 'Pending approval') pmi = [['pra-review', ICO.check, 'Approve'], ['pra-review', ICO.eye, 'View details']];
       if (!pmi.length) pmi = [['pra-review', ICO.eye, 'View details']];
     }
-    var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2]); }).join('') + '</div>' : '';
+    var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2], false, m[3]); }).join('') + '</div>' : '';
     return shell('pra', '<div class="row between" style="align-items:flex-start"><div class="f"><span class="small muted">Purchasing</span><h1>Purchase Approval</h1></div>' + (D.account().level === 'supervisor' ? '<button type="button" class="btn primary" data-act="prf-open" style="height:40px">New request</button>' : '') + '</div>' +
       '<div class="cards">' + cards.map(function (c) { var on = pa.st === c[2]; return '<div class="stat" role="button" tabindex="0" data-act="pa-st" data-v="' + esc(c[2]) + '" aria-pressed="' + on + '" title="Click to filter" style="cursor:pointer' + (on ? ';outline:2px solid #3B5BDB' : '') + '"><span>' + esc(c[0]) + '</span><b>' + c[1] + '</b></div>'; }).join('') + '</div>' +
       '<div class="tablecard"><div class="filters" style="align-items:center;gap:12px">' + fbtn + (hasF ? clearBtn.replace('height:32px', 'height:40px') : '') + '<input id="q" type="search" aria-label="Search" placeholder="Search" value="' + esc(pa.q) + '" data-filter="pa.q" style="margin-left:auto;height:40px;min-width:240px;max-width:360px;flex:1 1 280px"></div>' +
-      '<div class="scroll"><table class="vmid" style="min-width:900px"><thead><tr>' + th('PA#', 'id') + th('Material #', 'mat') + th('Description', 'text').replace('cursor:pointer', 'width:320px;cursor:pointer') + th('Qty', 'qty', true) + th('Total Amount', 'amount', true) + th('Status', 'status') + th('IO', 'io') + th('PR/PO', 'ref') + '<th></th></tr></thead><tbody>' + (body || '<tr><td colspan="9" class="empty">' + empty + '</td></tr>') + '</tbody></table></div>' +
+      '<div class="scroll"><table class="vmid" style="min-width:1150px"><thead><tr>' + th('PA#', 'id') + th('Material #', 'mat') + th('Description', 'text').replace('cursor:pointer', 'width:320px;cursor:pointer') + th('Requested by', 'by') + th('Section', 'sec') + th('Qty', 'qty', true) + th('Total Amount', 'amount', true) + th('Status', 'status') + th('IO', 'io') + th('PR', 'ref') + '<th></th></tr></thead><tbody>' + (body || '<tr><td colspan="11" class="empty">' + empty + '</td></tr>') + '</tbody></table></div>' +
       '<div class="small muted" style="padding:12px 18px;border-top:1px solid var(--line)">Showing ' + rows.length + ' of ' + reqs.length + ' requests</div></div>' + pm);
   }
   function viewBudgetOverview() {
@@ -704,12 +719,13 @@
   }
   function viewMaterialDetail(mat) {
     var m = D.materials().filter(function (x) { return x.mat === mat; })[0];
-    if (!m) return shell('mm', backLink('#/materials', 'Back to Material Master') + '<div class="card"><h2>Material not found</h2></div>');
+    var mBack = ui.from === '#/pr-approval' ? backLink(ui.from, 'Back to Purchase Approval') : ui.from === '#/pr-conversion' ? backLink(ui.from, 'Back to PR Conversion Request') : backLink('#/materials', 'Back to Material Master');
+    if (!m) return shell('mm', mBack + '<div class="card"><h2>Material not found</h2></div>');
     var d = function (k, v) { return '<div style="display:flex;gap:16px;padding:6px 0"><dt style="width:200px;flex:none">' + k + '</dt><dd style="margin:0">' + v + '</dd></div>'; };
     var head = '<div class="card" style="gap:12px"><h1>Display Material ' + esc(m.mat) + '</h1><dl style="margin:0">' + d('Material Number', '<span class="mono">' + esc(m.mat) + '</span>') + d('Material Description', esc(m.text)) + '</dl></div>';
     var general = '<section class="card"><h2>General Data</h2><dl style="margin:0">' + d('Base Unit of Measure', esc(m.uom)) + d('Old Material Number', '[OLD MATERIAL NO.]') + d('Material Group', '[MATERIAL GROUP]') + '</dl></section>';
     var text = '<section class="card"><h2>Basic Data Text</h2><pre style="white-space:pre-wrap;font:inherit;font-size:13px;margin:0;padding:10px 12px;background:var(--bg,#F5F6F8);border:1px solid var(--line);border-radius:6px;min-height:120px"><span class="muted">[BASIC DATA TEXT]</span></pre></section>';
-    return shell('mm', backLink('#/materials', 'Back to Material Master') + head + general + text);
+    return shell('mm', mBack + head + general + text);
   }
 
 
@@ -721,7 +737,18 @@
     var td = D.today();
     return { section: mySection(), activity: '', wo: '', scope: '', priority: '3', start: td, end: td,
       timeStart: D.manpowerStd.start, timeEnd: D.manpowerStd.end,
-      addPos: '', addQty: '1', addNote: '', notes: {}, areaNote: '', incharge: '', dayRates: false, dayMarks: {}, markDate: '', markType: 'holiday', qty: {}, err: '', doneId: '' };
+      addPos: '', addQty: '1', addNote: '', notes: {}, areaNote: '', incharge: '', dayRates: false, dayMarks: {}, markDate: '', markType: 'holiday', qty: {}, err: '', doneId: '', open: false };
+  }
+  function mpPage(title, body) {
+    return '<div class="row between"><h1>' + title + '</h1><button type="button" class="btn" data-act="mp-close">← Back to requests</button></div>' + body;
+  }
+  function mpDialog(title, body, foot) {
+    return '<div class="overlay" style="align-items:center"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mp-title" style="max-width:860px;padding:0;gap:0;max-height:calc(100vh - 80px)"><div class="row between" style="padding:16px 24px;border-bottom:1px solid var(--line)"><h2 id="mp-title">' + title + '</h2><button type="button" class="btn" data-act="mp-close">Close</button></div>' +
+      '<div style="overflow:auto;padding:20px 24px;flex:1;min-height:0;display:flex;flex-direction:column;gap:16px">' + body + '</div>' +
+      (foot ? '<div style="padding:14px 24px;border-top:1px solid var(--line);box-shadow:0 -4px 8px rgba(0,0,0,.05)">' + foot + '</div>' : '') + '</div></div>';
+  }
+  function mpBase() {
+    return '<div class="row between"><h1>Manpower Request</h1><button type="button" class="btn primary" data-act="mp-new">New request</button></div><div style="display:flex;flex-direction:column;gap:8px">' + budgetCards(mpState().section, D.today(), D.today(), {}, '') + '</div>' + mpAssigned(whoAmI()) + mpList();
   }
   function mpState() { if (!ui.mp) ui.mp = mpNew(); return ui.mp; }
   // MPC organic in-charge is picked from the user accounts, so the request shows on that person's own screen
@@ -737,7 +764,7 @@
   // Sunday / holiday rates: dates are detected from the calendar; one button applies the premium rates
   function mpDayRates(m, c, prefix) {
     var h = '', fl = c.dayFlags;
-    if (fl.length) h += '<div class="note" style="margin:0"><b>Sunday / holiday rate is charged automatically</b> on ' + fl.length + ' day' + (fl.length === 1 ? '' : 's') + ': ' + esc(fl.map(function (f) { return fmtD(f.date) + ' · ' + f.label + ' ×' + f.mult.toFixed(2); }).join('; ')) + '<div class="small muted" style="margin-top:4px">Sundays and special non-working days 130%, regular holidays 200% (Philippine holiday calendar), on the normal hours and the overtime.</div></div>';
+    if (fl.length) h += '<div class="note" style="margin:0"><b>Sunday / holiday rate is charged automatically</b> on ' + fl.length + ' day' + (fl.length === 1 ? '' : 's') + ': ' + esc(fl.map(function (f) { return fmtD(f.date) + ' · ' + f.label + ' ×' + f.mult.toFixed(2); }).join('; ')) + '</div>';
     if (prefix === 'mp') {
       var marks = Object.keys(m.dayMarks || {}).sort();
       h += '<details' + (marks.length ? ' open' : '') + ' style="margin-top:2px"><summary class="hint" style="cursor:pointer">A proclaimed holiday is not listed? Mark the date here</summary><div class="row" style="align-items:flex-end;gap:10px;margin-top:8px">' +
@@ -758,10 +785,10 @@
   }
   function mpAssigned(name) {
     var list = D.manpowerFor(name); if (!list.length) return '';
-    return '<div class="tablecard"><div class="filters"><div class="f"><h2>Manpower requests assigned to you</h2><span class="small muted">You are named as the MPC organic in-charge. Cost is not shown.</span></div></div><div class="scroll"><table style="min-width:820px"><thead><tr><th>Request</th><th>Activity</th><th>Work order</th><th>Dates and time</th><th>BPPMS manpower</th><th>Status</th></tr></thead><tbody>' +
+    return '<div class="tablecard"><div class="filters"><h2>Manpower requests assigned to you</h2></div><div class="scroll"><table style="min-width:820px"><thead><tr><th>Request</th><th>Activity</th><th>Work order</th><th>Dates and time</th><th>BPPMS manpower</th><th>Status</th></tr></thead><tbody>' +
       list.map(function (r) { return '<tr><td class="mono" style="font-weight:600">' + esc(r.id) + '<div class="small muted" style="font-weight:400">' + esc(r.section) + '</div></td><td class="desc">' + esc(r.activity) + '</td><td class="mono">' + esc(r.wo) + '</td><td>' + fmtD(r.start) + ' to ' + fmtD(r.end) + '<div class="small muted">' + t12(r.timeStart) + ' – ' + t12(r.timeEnd) + '</div></td><td>' + esc(headsText(r)) + '</td><td>' + mpPill(r.status) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
-  function mpSummary() {
+  function mpSummary(noTotal) {
     var m = mpState(), c = D.calcManpower(m), ot = c.otHours > 0;
     var otTxt = '';
     if (ot) {
@@ -770,7 +797,7 @@
         Object.keys(cnt).map(function (k) { return cnt[k] + ' ' + k.toLowerCase(); }).join(', ') + '</span></b></div>';
     }
     var wd = c.days + ' day' + (c.days === 1 ? '' : 's') + (c.days !== c.calendarDays && c.calendarDays ? ' (of ' + c.calendarDays + ' calendar days)' : '');
-    return '<div class="muted" style="font-size:13px">Total plan cost</div><div class="total">' + php(c.total) + '</div>' +
+    return (noTotal ? '' : '<div class="muted" style="font-size:13px">Total plan cost</div><div class="total">' + php(c.total) + '</div>') +
       '<div><div class="kv"><span class="muted">Section</span><b>' + esc(m.section) + '</b></div>' +
       '<div class="kv"><span class="muted">Schedule</span><b style="text-align:right">' + (m.start ? fmtD(m.start) : '—') + ' to ' + (m.end ? fmtD(m.end) : '—') + '</b></div>' +
       '<div class="kv"><span class="muted">Time</span><b>' + t12(m.timeStart) + ' – ' + t12(m.timeEnd) + '</b></div>' +
@@ -779,7 +806,6 @@
       '<div class="kv"><span class="muted">Working days</span><b>' + (c.days ? wd : '—') + '</b></div>' +
       '<div class="kv"><span class="muted">Headcount</span><b>' + c.headcount + '</b></div>' +
       (c.premiumDates.length ? '<div class="kv"><span class="muted">Sunday / holiday rates</span><b style="text-align:right">' + c.premiumDates.length + ' day' + (c.premiumDates.length === 1 ? '' : 's') + '<br><span class="small muted" style="font-weight:400">' + esc(flagsText({ dayFlags: c.dayFlags.filter(function (f) { return c.premiumDates.indexOf(f.date) >= 0; }) })) + '</span></b></div>' : '') + otTxt + '</div>' +
-      (!c.headcount ? '<div class="hint">Add manpower on the left to see the cost.</div>' : '') +
       (c.noNS.length ? '<div class="note">No night-shift (N/S) rate on the rate sheet for ' + esc(c.noNS.join(', ')) + '. The day rate is used for them.</div>' : '');
   }
   function mpFindPos(txt) { var t = String(txt || '').trim().toLowerCase(), all = D.manpowerPositions(); for (var i = 0; i < all.length; i++) if (all[i].pos.toLowerCase() === t) return i; return -1; }
@@ -819,12 +845,13 @@
     var m = mpState();
     if (m.doneId) {
       var r = D.manpowerRequests().filter(function (x) { return x.id === m.doneId; })[0];
-      if (r) return shell('mp', '<div class="f"><span class="small muted">Manpower Request</span><h1>Request sent</h1></div>' +
-        '<div class="card"><div class="row between"><span class="mono" style="font-size:16px;font-weight:600">' + esc(r.id) + '</span>' + mpPill(r.status, true) + '</div><div class="note">' + (r.status === 'Approved' ? 'Requested by the Superintendent, so it is approved on submission. Open Manpower Approvals to email BPPMS. The amount is counted against the ' + esc(r.section) + ' budget.' : 'Sent to the Superintendent for approval. The amount is now counted as pending against the ' + esc(r.section) + ' budget.') + '</div>' +
+      if (r) return shell('mp', mpPage('Request sent',
+        '<div style="display:flex;flex-direction:column;gap:16px"><div class="row between"><span class="mono" style="font-size:16px;font-weight:600">' + esc(r.id) + '</span>' + mpPill(r.status, true) + '</div>' +
         '<div class="cols"><div class="l"><dl class="grid"><div><dt>Activity</dt><dd>' + esc(r.activity) + '</dd></div><div><dt>Section</dt><dd>' + esc(r.section) + '</dd></div><div><dt>Priority</dt><dd>' + prio(r.priority) + '</dd></div><div><dt>Work order</dt><dd class="mono">' + esc(r.wo) + '</dd></div><div><dt>Dates</dt><dd>' + fmtD(r.start) + ' to ' + fmtD(r.end) + '</dd></div><div><dt>Time</dt><dd>' + t12(r.timeStart) + ' – ' + t12(r.timeEnd) + '</dd></div><div><dt>Requested by</dt><dd>' + esc(r.by) + ' · ' + fmtFull(r.when) + '</dd></div></dl>' +
         '<div class="longtext"><h3>Scope of works</h3><pre>' + esc(r.scope) + '</pre></div></div><aside class="r"><div class="box">' + (function () { var keep = ui.mp; ui.mp = r; var h = mpSummary(); ui.mp = keep; return h; })() + '</div><div class="box">' + mpBudget(r.section, r.calc.monthly, r.id) + '</div></aside></div>' +
-        '<div class="row"><button type="button" class="btn primary" data-act="mp-new">New request</button>' + (r.status === 'Approved' ? '<button type="button" class="btn dash" data-act="mp-go-ap">Go to Manpower Approvals to email BPPMS →</button>' : '<button type="button" class="btn dash" data-act="mp-as-super">See it as the Superintendent →</button>') + '</div></div>' + mpList());
+        '<div class="row"><button type="button" class="btn primary" data-act="mp-new">New request</button>' + (r.status === 'Approved' ? '<button type="button" class="btn dash" data-act="mp-go-ap">Go to Manpower Approvals to email BPPMS →</button>' : '<button type="button" class="btn dash" data-act="mp-as-super">See it as the Superintendent →</button>') + '</div></div>'));
     }
+    if (!m.open) return shell('mp', mpBase());
     var notices = D.manpowerNotices(), noticeHtml = '';
     if (isSup()) {
     }
@@ -833,45 +860,43 @@
     var woHit = D.workOrder(m.wo);
     var link = '<div class="field" style="grid-column:1/-1"><label for="mp-pick">Link to an open work order (live from SAP)</label><select id="mp-pick" data-mp="pick"><option value="">Select a work order to fill Activity and Work order number</option>' +
       wos.map(function (w) { return '<option value="' + esc(w.wo) + '"' + (w.wo === m.wo ? ' selected' : '') + '>' + esc(w.wo + ' · ' + w.title) + '</option>'; }).join('') + '</select></div>';
-    var form = '<div class="f"><span class="small muted">Manpower Request</span><h1>Request BPPMS manpower</h1><span class="hint">Pick a work order or type the details, then tick how many of each position you need. The plan cost updates as you go.</span></div>' +
-      '<div id="mp-strip" style="display:flex;flex-direction:column;gap:8px">' + mpStrip() + '</div>' +
-      (m.err ? '<div class="note" role="alert" style="background:#FEF2F2;border-color:#FECACA;color:#991B1B">' + esc(m.err) + '</div>' : '') +
+    var form = '<div class="hint"><span class="req">*</span> Required field</div>' +
       '<div class="cols"><div class="l">' +
       '<section class="card"><h2>1 · Activity</h2><div class="g2">' + link +
       '<div class="field"><label for="mp-section">Section <span class="req">*</span></label><select id="mp-section" data-mp="section">' + D.requestSections().map(function (x) { return '<option' + (x === m.section ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="mp-pri">Urgency / priority <span class="req">*</span></label><select id="mp-pri" data-mp="priority">' + mpPriorityOpts(m.priority) + '</select></div>' +
       '<div class="field" style="grid-column:1/-1"><label for="mp-act">Activity <span class="req">*</span></label><input type="text" id="mp-act" data-mp="activity" value="' + esc(m.activity) + '" placeholder="e.g. U1 ID fan A coupling replacement" style="width:100%"></div>' +
-      '<div class="field"><label for="mp-wo">Work order number <span class="req">*</span></label><input type="text" id="mp-wo" class="mono" data-mp="wo" inputmode="numeric" maxlength="10" list="mp-wolist" value="' + esc(m.wo) + '" placeholder="10 digits">' +
+      '<div class="field"><label for="mp-wo">Work order number <span class="req">*</span></label><input type="text" id="mp-wo" class="mono" data-mp="wo" inputmode="numeric" maxlength="10" list="mp-wolist" aria-describedby="mp-wohint" value="' + esc(m.wo) + '" placeholder="10 digits">' +
       '<datalist id="mp-wolist">' + wos.map(function (w) { return '<option value="' + esc(w.wo) + '">' + esc(w.title) + '</option>'; }).join('') + '</datalist>' +
-      '<span class="hint" id="mp-wohint">' + (woHit ? esc(woHit.title) : (m.wo ? 'Not found in the SAP data.' : 'Type the number or use the list above.')) + '</span></div></div>' +
+      '<span class="hint" id="mp-wohint">' + (woHit ? esc(woHit.title) : (m.wo ? 'Not found in the SAP data.' : '')) + '</span></div></div>' +
       '<div class="field"><label for="mp-scope">Scope of works <span class="req">*</span></label><textarea id="mp-scope" data-mp="scope" rows="4" placeholder="Describe the work to be done">' + esc(m.scope) + '</textarea></div>' +
-      '<div class="field"><label for="mp-inch">MPC organic in-charge <span class="req">*</span></label>' + inchargeSelect('mp-inch', 'data-mp="incharge"', m.incharge, m.section) + '<span class="hint">Only people of this section are listed. The request will show on that person’s screen, and the name goes in the email to BPPMS.</span></div>' +
+      '<div class="field"><label for="mp-inch">MPC organic in-charge <span class="req">*</span></label>' + inchargeSelect('mp-inch', 'data-mp="incharge"', m.incharge, m.section) + '</div>' +
       '</section>' +
       '<section class="card"><h2>2 · Schedule and hours</h2><div class="g2">' +
       '<div class="field"><label for="mp-start">Start date <span class="req">*</span></label><input type="date" id="mp-start" data-mp="start" value="' + esc(m.start) + '"></div>' +
       '<div class="field"><label for="mp-end">End date <span class="req">*</span></label><input type="date" id="mp-end" data-mp="end" value="' + esc(m.end) + '" min="' + esc(m.start) + '"></div>' +
       '<div class="field"><label for="mp-ts">Time start <span class="req">*</span></label><input type="time" id="mp-ts" data-mp="timeStart" value="' + esc(m.timeStart) + '"></div>' +
       '<div class="field"><label for="mp-te">Time end <span class="req">*</span></label><input type="time" id="mp-te" data-mp="timeEnd" value="' + esc(m.timeEnd) + '"></div>' +
-      '<div class="field" style="grid-column:1/-1"><div class="row" style="gap:10px"><span id="mp-kind">' + pill(c.kind, c.night ? ['#E0E7FF', '#3730A3'] : c.kind === 'Normal' ? ['#DCFCE7', '#14532D'] : ['#FEF3C7', '#78350F'], true) + '</span><button type="button" class="btn dash" data-act="mp-std" style="height:32px;font-size:12px;padding:0 12px">Reset to ' + t12(D.manpowerStd.start) + ' – ' + t12(D.manpowerStd.end) + '</button></div><span class="hint" id="mp-rateinfo" style="margin-top:6px">' + esc(mpHoursInfo(c, m)) + '</span></div>' +
+      '<div class="field" style="grid-column:1/-1"><div class="row" style="gap:10px"><span id="mp-kind">' + pill(c.kind, c.night ? ['#E0E7FF', '#3730A3'] : c.kind === 'Normal' ? ['#DCFCE7', '#14532D'] : ['#FEF3C7', '#78350F'], true) + '</span><button type="button" class="btn dash" data-act="mp-std" style="height:32px;font-size:12px;padding:0 12px">Reset to ' + t12(D.manpowerStd.start) + ' – ' + t12(D.manpowerStd.end) + '</button></div></div>' +
       '<div class="field" style="grid-column:1/-1;gap:10px" id="mp-dayrates">' + mpDayRates(m, c, 'mp') + '</div>' +
       '</div></section>' +
-      '<section class="card"><div class="f"><h2>3 · Manpower needed</h2><span class="small muted">Choose a position, set the quantity and press Add. Repeat for each position.</span></div>' + mpItems() + '</section>' +
-      '</div><aside class="r"><div class="sticky" style="display:flex;flex-direction:column;gap:20px"><div class="card" id="mp-summary">' + mpSummary() + '</div>' +
-      '<div class="card"><button type="button" class="btn primary" data-act="mp-submit" style="width:100%">' + (D.role() === 'superintendent' ? 'Submit (approved by you)' : 'Send to Superintendent for approval') + '</button><button type="button" class="btn" data-act="mp-clear" style="width:100%">Clear form</button>' +
-      '<div class="note">Plan cost uses the BPPMS rate sheet. The ' + D.manpowerNormalHours + '-hour paid day and the overtime premiums are working assumptions until confirmed with the contract.</div></div></div></aside></div>';
-    return shell('mp', noticeHtml + mpAssigned(whoAmI()) + form + mpList());
+      '<section class="card"><h2>3 · Manpower needed</h2>' + mpItems() + '</section>' +
+      '</div><aside class="r" style="align-self:stretch"><div class="sticky" style="display:flex;flex-direction:column;gap:20px"><div class="card" id="mp-summary">' + mpSummary() + '</div>';
+    var foot = (m.err ? '<div class="err" role="alert" style="margin-bottom:10px"><b>' + esc(m.err) + '</b></div>' : '') +
+      '<button type="button" class="btn primary" data-act="mp-submit" style="width:100%">' + (D.role() === 'superintendent' ? 'Submit (approved by you)' : 'Send to Superintendent for approval') + '</button><button type="button" class="btn" data-act="mp-clear" style="width:100%">Clear form</button>';
+    return shell('mp', mpPage('Request BPPMS manpower', form + '<div class="card">' + foot + '</div></div></aside></div>'));
   }
   function mpList() {
     var list = D.visibleRequests();
     var rows = list.map(function (r) { return '<tr><td class="mono" style="font-weight:500;white-space:nowrap">' + esc(r.id) + '</td><td class="desc">' + esc(r.activity) + '</td><td>' + esc(r.section) + '</td><td class="mono">' + esc(r.wo) + '</td><td style="white-space:nowrap">' + fmtD(r.start) + ' – ' + fmtD(r.end) + '</td><td style="text-align:right" class="mono">' + r.calc.headcount + '</td><td class="mono" style="text-align:right;white-space:nowrap">' + php(r.calc.total) + '</td><td>' + mpPill(r.status) + '</td></tr>'; }).join('');
-    return '<div class="tablecard"><div class="filters"><div class="f"><h2>Submitted requests</h2><span class="small muted">Saved in this browser only (prototype)</span></div></div><div class="scroll"><table style="min-width:900px"><thead><tr><th>Request</th><th style="width:100%">Activity</th><th>Section</th><th>Work order</th><th>Dates</th><th style="text-align:right">Heads</th><th style="text-align:right">Plan cost</th><th>Status</th></tr></thead><tbody>' + (rows || '<tr><td colspan="8" class="empty">No manpower requests yet.</td></tr>') + '</tbody></table></div></div>';
+    return '<div class="tablecard"><div class="filters"><h2>Submitted requests</h2></div><div class="scroll"><table style="min-width:900px"><thead><tr><th>Request</th><th style="width:100%">Activity</th><th>Section</th><th>Work order</th><th>Dates</th><th style="text-align:right">Heads</th><th style="text-align:right">Plan cost</th><th>Status</th></tr></thead><tbody>' + (rows || '<tr><td colspan="8" class="empty">No manpower requests yet. Click New request to start.</td></tr>') + '</tbody></table></div></div>';
   }
   function mpRefresh() {
     var el = document.getElementById('mp-summary'); if (el) el.innerHTML = mpSummary();
     var st = document.getElementById('mp-strip'); if (st) st.innerHTML = mpStrip();
     var be = document.getElementById('mp-budget'); if (be) be.innerHTML = mpBudget(mpState().section, D.calcManpower(mpState()).monthly, '');
     var m = mpState();
-    var wh = document.getElementById('mp-wohint'), w = D.workOrder(m.wo); if (wh) wh.textContent = w ? w.title : (m.wo ? 'Not found in the SAP data.' : 'Type the number or use the list above.');
+    var wh = document.getElementById('mp-wohint'), w = D.workOrder(m.wo); if (wh) wh.textContent = w ? w.title : (m.wo ? 'Not found in the SAP data.' : '');
     var c2 = D.calcManpower(m), ri = document.getElementById('mp-rateinfo'); if (ri) ri.textContent = mpHoursInfo(c2, m);
     var dr = document.getElementById('mp-dayrates'); if (dr && document.activeElement && !dr.contains(document.activeElement)) dr.innerHTML = mpDayRates(m, c2, 'mp');
     var kd = document.getElementById('mp-kind'); if (kd) kd.innerHTML = pill(c2.kind, c2.night ? ['#E0E7FF', '#3730A3'] : c2.kind === 'Normal' ? ['#DCFCE7', '#14532D'] : ['#FEF3C7', '#78350F'], true);
@@ -906,9 +931,9 @@
       var actual = b.maint - cm.approved, afterPending = actual - cm.pending, left = afterPending - mine;
       return '<div class="f" style="gap:8px"><b>' + esc(nm) + ' · ' + ymLabel(sp.ym) + (spans.length > 1 ? ' <span class="muted" style="font-weight:400">(' + fmtD(sp.from) + (sp.from === sp.to ? '' : ' to ' + fmtD(sp.to)) + ', ' + sp.days + ' day' + (sp.days === 1 ? '' : 's') + ')</span>' : '') + '</b>' +
         '<div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))"><div class="stat"><span>Monthly budget (allotted)</span><b style="font-size:22px">' + php(b.maint) + '</b></div><div class="stat"><span>Approved (used)</span><b style="font-size:22px">' + php(cm.approved) + '</b></div><div class="stat"><span>Other pending</span><b style="font-size:22px">' + php(cm.pending) + '</b></div><div class="stat"><span>This request</span><b style="font-size:22px">' + php(mine) + '</b></div><div class="stat"><span>Left after this request</span><b style="font-size:22px" class="' + (left < 0 ? 'warn' : '') + '">' + php(left) + '</b></div></div>' +
-        '<div class="hint">Actual left of the allotted budget now: <b>' + php(actual) + '</b> (' + php(b.set) + ' set' + (b.carry > 0 ? ' + ' + php(b.carry) + ' carried over' : '') + ' − ' + php(cm.approved) + ' approved)' + (cm.pending ? ' · after the other pending requests: <b>' + php(afterPending) + '</b>' : '') + (left < 0 ? ' · <b style="color:#B91C1C">Over the monthly budget by ' + php(-left) + '</b>' : '') + '</div></div>';
+        (left < 0 ? '<div class="err" role="alert"><b>Over the monthly budget by ' + php(-left) + '</b></div>' : '') + '</div>';
     }).join('');
-    return html + (spans.length > 1 ? '<div class="hint">Each day is charged to the budget of its own month: ' + spans.map(function (sp) { return ymLabel(sp.ym) + ' (' + sp.days + ' day' + (sp.days === 1 ? '' : 's') + ')'; }).join(', ') + '.</div>' : '');
+    return html;
   }
   function mpStrip() { var m = mpState(); return budgetCards(m.section, m.start, m.end, D.calcManpower(m).monthly, ''); }
   function mpBudget(sec, monthly, excludeId) {
@@ -960,9 +985,8 @@
     var ym = ui.ap.month || D.today().slice(0, 7), year = +ym.slice(0, 4); ui.bud.year = String(year); ui.bud.section = sec;
     var b = D.budgetOf(sec, ym), cm = D.committed(sec, ym, ''), actual = b.maint - cm.approved, after = actual - cm.pending, ys = yearTotals(sec, year);
     var mopts = []; D.budgetYears().forEach(function (y) { for (var m = 1; m <= 12; m++) { var v = y + '-' + (m < 10 ? '0' : '') + m; mopts.push({ v: v, l: MONFULL[m - 1] + ' ' + y }); } });
-    return '<section class="card"><div class="row between"><div class="f"><h2>' + esc(grp.short) + ' budget' + (sec === 'MECHANICAL' ? ' · Boiler, STG and CHP' : '') + '</h2><span class="small muted">Budget allotted to ' + (sec === 'MECHANICAL' ? 'MECH-BLR, MECH-STG and MECH-CHP' : esc(grp.short)) + ' (requested maintenance)</span></div><div class="row">' + (groups.length > 1 ? sel('Budget', 'ap', 'group', groups.map(function (g) { return { v: g.key, l: g.label }; }), sec, 280) : '') + sel('Month', 'ap', 'month', mopts, ym, 200) + '</div></div>' +
+    return '<section class="card"><div class="row between"><div class="f"><h2>' + esc(grp.short) + ' budget' + (sec === 'MECHANICAL' ? ' · Boiler, STG and CHP' : '') + '</h2></div><div class="row">' + (groups.length > 1 ? sel('Budget', 'ap', 'group', groups.map(function (g) { return { v: g.key, l: g.label }; }), sec, 280) : '') + sel('Month', 'ap', 'month', mopts, ym, 200) + '</div></div>' +
       '<div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))"><div class="stat"><span>Monthly budget (allotted)</span><b style="font-size:22px">' + php(b.maint) + '</b></div><div class="stat"><span>Approved (used)</span><b style="font-size:22px">' + php(cm.approved) + '</b></div><div class="stat"><span>Pending approval</span><b style="font-size:22px">' + php(cm.pending) + '</b></div><div class="stat"><span>Actual left now</span><b style="font-size:22px" class="' + (actual < 0 ? 'warn' : '') + '">' + php(actual) + '</b></div><div class="stat"><span>Left if all pending are approved</span><b style="font-size:22px" class="' + (after < 0 ? 'warn' : '') + '">' + php(after) + '</b></div></div>' +
-      '<div class="hint">' + ymLabel(ym) + ': ' + php(b.set) + ' set for the month' + (b.carry > 0 ? ' + ' + php(b.carry) + ' carried over from earlier months' : '') + ' · ' + year + ' so far: budget ' + php(ys.budget) + ', approved ' + php(ys.approved) + ', pending ' + php(ys.pending) + ', remaining ' + php(ys.remaining) + '.</div>' +
       '<details id="bud-details"' + (bdState.open ? ' open' : '') + '><summary class="lbl" style="cursor:pointer">Set or add the monthly budget</summary><div style="display:flex;flex-direction:column;gap:16px;margin-top:12px">' + budgetManage(sec, year) + '</div></details></section>';
   }
   function apDraftSpec(d) { return { start: d.start, end: d.end, timeStart: d.timeStart, timeEnd: d.timeEnd, qty: d.qty, dayRates: d.dayRates, dayMarks: d.dayMarks }; }
@@ -974,17 +998,17 @@
       var before = b.maint - cm.approved, after = before - mine, over = after < 0, col = over ? '#B91C1C' : '#14532D', bg = over ? '#FEF2F2' : '#F0FDF4', bd = over ? '#FCA5A5' : '#86EFAC';
       return '<div class="f" style="gap:8px"><b>' + esc(nm) + ' · ' + ymLabel(sp.ym) + (spans.length > 1 ? ' <span class="muted" style="font-weight:400">(' + sp.days + ' day' + (sp.days === 1 ? '' : 's') + ')</span>' : '') + '</b>' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:stretch">' +
-        '<div class="stat"><span>1. Remaining budget before approval</span><b style="font-size:24px">' + php(before) + '</b><span class="small muted">' + php(b.set) + ' set' + (b.carry > 0 ? ' + ' + php(b.carry) + ' carried over' : '') + ' − ' + php(cm.approved) + ' already approved</span></div>' +
+        '<div class="stat"><span>1. Remaining budget before approval</span><b style="font-size:24px">' + php(before) + '</b></div>' +
         '<div class="stat"><span>2. New total plan cost (this request)</span><b style="font-size:24px">− ' + php(mine) + '</b></div>' +
         '<div class="stat" style="background:' + bg + ';border:2px solid ' + bd + '"><span style="color:' + col + ';font-weight:700">3. REMAINING BUDGET AFTER APPROVAL</span><b style="font-size:30px;color:' + col + '">' + php(after) + '</b><span class="small" style="color:' + col + ';font-weight:600">' + (over ? 'Over the monthly budget by ' + php(-after) : 'This is what is left to spend') + '</span></div></div>' +
-        (cm.pending ? '<div class="hint">Other requests still pending for this budget: ' + php(cm.pending) + ' (not yet approved). If they are all approved too, ' + (after - cm.pending < 0 ? '<b style="color:#B91C1C">over by ' + php(cm.pending - after) + '</b>' : 'what is left would be <b>' + php(after - cm.pending) + '</b>') + '.</div>' : '') + '</div>';
+        '</div>';
     }).join('');
-    return blocks + (spans.length > 1 ? '<div class="small" style="text-align:right">New total plan cost, all months: <b>' + php(tot) + '</b>' + (orig != null ? ' · Requested: ' + php(orig) : '') + '. Each day is charged to the budget of its own month.</div>' : (orig != null && Math.round(orig) !== Math.round(tot) ? '<div class="small muted" style="text-align:right">Originally requested: ' + php(orig) + '</div>' : ''));
+    return blocks + (spans.length > 1 ? '<div class="small" style="text-align:right">New total plan cost, all months: <b>' + php(tot) + '</b>' + (orig != null ? ' · Requested: ' + php(orig) : '') + '</div>' : '');
   }
   function apLive(r, d) {
     var c = D.calcManpower(apDraftSpec(d)), orig = r.original || { total: r.calc.total };
     var bud = c.headcount ? apFlow(r.section, d.start, d.end, c.monthly, r.id, orig.total) : '';
-    return '<div class="row between"><div>' + pill(c.kind, c.night ? ['#E0E7FF', '#3730A3'] : c.kind === 'Normal' ? ['#DCFCE7', '#14532D'] : ['#FEF3C7', '#78350F'], true) + '</div></div><div class="hint">' + esc(mpHoursInfo(c, d)) + '</div>' + (c.dayFlags.length ? '<div class="hint">Sunday / holiday rate included for ' + esc(c.dayFlags.map(function (f) { return fmtD(f.date) + ' (' + f.label + ' ×' + f.mult.toFixed(2) + ')'; }).join('; ')) + '.</div>' : '') + (bud || '<div class="hint">Add manpower to see the cost and the remaining budget.</div>') + (c.noNS.length ? '<div class="note">No night-shift (N/S) rate on the rate sheet for ' + esc(c.noNS.join(', ')) + '. The day rate is used for them.</div>' : '');
+    return '<div class="row between"><div>' + pill(c.kind, c.night ? ['#E0E7FF', '#3730A3'] : c.kind === 'Normal' ? ['#DCFCE7', '#14532D'] : ['#FEF3C7', '#78350F'], true) + '</div></div>' + (bud || '') +(c.noNS.length ? '<div class="note">No night-shift (N/S) rate on the rate sheet for ' + esc(c.noNS.join(', ')) + '. The day rate is used for them.</div>' : '');
   }
   function apDraft(r) { return ui.apds[r.id] || (ui.apds[r.id] = { id: r.id, start: r.start, end: r.end, timeStart: r.timeStart, timeEnd: r.timeEnd, qty: JSON.parse(JSON.stringify(r.qty)), incharge: r.incharge || '', dayRates: !!r.dayRates, dayMarks: JSON.parse(JSON.stringify(r.dayMarks || {})), addPos: '', addQty: '1' }); }
   function draftReq(r, d) { var x = Object.assign({}, r, { start: d.start, end: d.end, timeStart: d.timeStart, timeEnd: d.timeEnd, qty: d.qty, incharge: d.incharge, dayRates: d.dayRates, dayMarks: d.dayMarks }); x.calc = D.calcManpower(x); return x; }
@@ -1004,7 +1028,7 @@
       '<div class="sub"><div class="row" style="align-items:flex-end;gap:12px"><div class="field" style="flex:1 1 220px"><label for="ap-addpos-' + esc(r.id) + '">Add a position</label><input type="text" id="ap-addpos-' + esc(r.id) + '" data-ap="addPos" list="ap-poslist-' + esc(r.id) + '" value="' + esc(d.addPos) + '" placeholder="Click or type to search" autocomplete="off" style="width:100%"><datalist id="ap-poslist-' + esc(r.id) + '">' + all.map(function (p) { return '<option value="' + esc(p.pos) + '"></option>'; }).join('') + '</datalist></div>' +
       '<div class="field"><label for="ap-addqty-' + esc(r.id) + '">Quantity</label><input type="number" id="ap-addqty-' + esc(r.id) + '" data-ap="addQty" min="1" max="99" value="' + esc(d.addQty) + '" style="width:90px"></div><button type="button" class="btn primary" data-act="ap-add">+ Add</button></div></div>' +
       '<div class="scroll">' + list + '</div><div class="sub" id="ap-live-' + esc(r.id) + '">' + apLive(r, d) + '</div>' +
-      '<div class="small muted">You can change the positions, quantities, dates and times here. After you approve, the email to BPPMS is prepared from these details. Your changes are recorded and the original request stays on file.</div></div>';
+      '</div>';
   }
   function apRefresh(id) {
     var d = ui.apds[id]; if (!d) return; var r = D.manpowerRequests().filter(function (x) { return x.id === id; })[0]; if (!r) return;
@@ -1028,7 +1052,7 @@
       var editing = r.status === 'Pending approval' && D.canApprove(r.section);
       var bud = Object.keys(r.calc.monthly).sort().map(function (ym) { var b = D.budgetOf(r.section, ym, r.id, r.calc.monthly), c = D.committed(r.section, ym, r.id), left = b.maint - c.approved - c.pending - r.calc.monthly[ym]; return '<div class="kv small"><span class="muted">' + ymLabel(ym) + ' · budget ' + php(b.maint) + (b.carry > 0 ? ' (incl. ' + php(b.carry) + ' carried over)' : '') + ', committed ' + php(c.approved + c.pending) + ', this request ' + php(r.calc.monthly[ym]) + '</span><b style="color:' + (left < 0 ? '#B91C1C' : '#14532D') + '">' + (left < 0 ? 'Over by ' + php(-left) : 'Left ' + php(left)) + '</b></div>'; }).join('');
       var act;
-      if (r.status === 'Pending approval' && !editing) act = '<div class="sep small muted">View only. This request is approved by the Superintendent of ' + esc(r.section) + '.</div>';
+      if (r.status === 'Pending approval' && !editing) act = '';
       else if (r.status === 'Pending approval') {
         act = '<div class="sep"><label class="lbl" for="ap-r-' + esc(r.id) + '">Remarks (required when rejecting)</label><textarea id="ap-r-' + esc(r.id) + '" rows="2"></textarea><div class="row">' +
           '<button type="button" class="btn primary" data-act="ap-approve-send" data-id="' + esc(r.id) + '">Approve and send to BPPMS</button>' +
@@ -1036,17 +1060,17 @@
       } else act = '<div class="sep small muted">' + esc(r.status === 'Rejected' ? 'Rejected' : 'Approved') + ' by ' + esc(r.decidedBy || '') + ' · ' + fmtFull(r.decidedWhen) + (r.decisionRemark ? ' — ' + esc(r.decisionRemark) : '') + (r.status === 'Approved' ? '' : '') + (r.status === 'Sent to BPPMS' ? '<br>Email sent to BPPMS by ' + esc(r.sentBy || '') + ' · ' + fmtFull(r.sentWhen) : '') + '</div>';
       return '<section class="card"><div class="row between"><div><span class="mono" style="font-weight:600">' + esc(r.id) + '</span> <span class="muted small">· ' + esc(r.section) + ' · requested by ' + esc(r.by) + ' · ' + fmtFull(r.when) + '</span></div>' + mpPill(r.status, true) + '</div>' +
         '<h2>' + esc(r.activity) + '</h2><dl class="grid"><div><dt>Work order</dt><dd class="mono">' + esc(r.wo) + '</dd></div><div><dt>Priority</dt><dd>' + prio(r.priority) + '</dd></div><div><dt>Dates</dt><dd>' + fmtD(r.start) + ' to ' + fmtD(r.end) + '</dd></div><div><dt>Time</dt><dd>' + t12(r.timeStart) + ' – ' + t12(r.timeEnd) + '</dd></div><div><dt>MPC organic in-charge</dt><dd>' + esc(r.incharge || '—') + '</dd></div><div><dt>Manpower</dt><dd>' + esc(headsText(r)) + ' (' + r.calc.headcount + ')</dd></div><div><dt>Total plan cost</dt><dd class="mono" style="font-size:18px;font-weight:600">' + php(r.calc.total) + '</dd></div></dl>' +
-        '<div class="small muted">Hours detected: ' + esc(r.calc.kind || '') + (r.calc.otHours > 0 ? ' · ' + fmtH(r.calc.otHours) + ' overtime per day' : '') + (r.calc.premiumDates && r.calc.premiumDates.length ? ' · Sunday / holiday rates on ' + r.calc.premiumDates.length + ' day' + (r.calc.premiumDates.length === 1 ? '' : 's') : '') + '</div>' + origText(r) +
+        origText(r) +
         '<div class="longtext"><h3>Scope of works</h3><pre>' + esc(r.scope) + '</pre></div>' + (editing ? apEditor(r) + sendBar(r) : '') + (r.status === 'Approved' ? emailPanel(r) : r.status === 'Sent to BPPMS' ? '<details><summary class="hint" style="cursor:pointer">View the email that was sent to BPPMS</summary>' + emailPanel(r) + '</details>' : '') + (editing ? '' : '<div><div class="lbl" style="margin-bottom:4px">Budget check (' + esc(D.budgetLabel(r.section)) + ')</div>' + bud + '</div>') + act + '</section>';
     }
     var openR = f.open && all.filter(function (r) { return r.id === f.open; })[0];
     var items = openR ? '<div class="row"><button type="button" class="btn" data-act="ap-back">← Back to the list</button></div>' + cardFor(openR) : '';
     var rowsHtml = list.map(function (r) {
       var isNew = r.status === 'Pending approval' && D.canApprove(r.section) && (r.seenBy || []).indexOf(D.account().name) < 0;
-      return '<tr data-act="ap-open" data-id="' + esc(r.id) + '" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + (isNew ? ' <span class="pill" style="background:#B45309;color:#fff;padding:1px 8px;border-radius:99px;font-size:11px">New</span>' : '') + '</td><td class="desc">' + esc(r.activity) + '</td><td>' + esc(r.section) + '</td><td>' + esc(r.by) + '<div class="small muted">' + fmtFull(r.when) + '</div></td><td>' + fmtD(r.start) + ' to ' + fmtD(r.end) + '</td><td>' + esc(headsText(r)) + '</td><td>' + prio(r.priority) + '</td><td>' + mpPill(r.status, true) + '</td><td><button type="button" class="btn' + (isNew ? ' primary' : '') + '" data-act="ap-open" data-id="' + esc(r.id) + '">' + (r.status === 'Pending approval' && D.canApprove(r.section) ? 'Review' : 'Open') + '</button></td></tr>';
+      return '<tr data-act="ap-open" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + (isNew ? ' <span class="pill" style="background:#B45309;color:#fff;padding:1px 8px;border-radius:99px;font-size:11px">New</span>' : '') + '</td><td class="desc">' + esc(r.activity) + '</td><td>' + esc(r.section) + '</td><td>' + esc(r.by) + '<div class="small muted">' + fmtFull(r.when) + '</div></td><td>' + fmtD(r.start) + ' to ' + fmtD(r.end) + '</td><td>' + esc(headsText(r)) + '</td><td>' + prio(r.priority) + '</td><td>' + mpPill(r.status, true) + '</td><td><button type="button" class="btn' + (isNew ? ' primary' : '') + '" data-act="ap-open" data-id="' + esc(r.id) + '">' + (r.status === 'Pending approval' && D.canApprove(r.section) ? 'Review' : 'Open') + '</button></td></tr>';
     }).join('');
-    var listHtml = list.length ? '<div class="tablecard"><div class="scroll"><table style="min-width:900px"><thead><tr><th>Request</th><th>Activity</th><th>Section</th><th>Requested by</th><th>Dates</th><th>Positions</th><th>Priority</th><th>Status</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div><div class="small muted" style="padding:10px 14px">Click a request to open it. Pending requests open in the review screen where you can adjust and approve.</div></div>' : '<div class="card empty">No requests to show.</div>';
-    return shell('ap', '<div class="row between"><div class="f"><span class="small muted">Manpower Approvals</span><h1>Manpower approvals</h1><span class="hint">You are viewing as ' + esc(D.account().name) + ' (' + esc(D.account().position) + ')' + (D.account().scopeAll ? ' · all sections' : ' · ' + esc(D.account().section)) + '. Approving a request emails it to BPPMS automatically and notifies the requester and the in-charge.</span></div></div><div class="cards"><div class="stat"><span>Pending approval</span><b>' + cnt('Pending approval') + '</b></div><div class="stat"><span>Approved, email to BPPMS</span><b>' + cnt('Approved') + '</b></div><div class="stat"><span>Sent to BPPMS</span><b>' + cnt('Sent to BPPMS') + '</b></div><div class="stat"><span>Rejected</span><b>' + cnt('Rejected') + '</b></div></div>' +
+    var listHtml = list.length ? '<div class="tablecard"><div class="scroll"><table style="min-width:900px"><thead><tr><th>Request</th><th>Activity</th><th>Section</th><th>Requested by</th><th>Dates</th><th>Positions</th><th>Priority</th><th>Status</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div></div>' : '<div class="card empty">' + (all.length ? 'No requests with this status. Choose another status above.' : 'No manpower requests yet.') + '</div>';
+    return shell('ap', '<div class="row between"><h1>Manpower approvals</h1></div><div class="cards"><div class="stat"><span>Pending approval</span><b>' + cnt('Pending approval') + '</b></div><div class="stat"><span>Approved, email to BPPMS</span><b>' + cnt('Approved') + '</b></div><div class="stat"><span>Sent to BPPMS</span><b>' + cnt('Sent to BPPMS') + '</b></div><div class="stat"><span>Rejected</span><b>' + cnt('Rejected') + '</b></div></div>' +
       budgetTop() + (openR ? '' : '<div class="tablecard"><div class="filters">' + sel('Status', 'ap', 'status', opts, f.status) + '</div></div>') + (openR ? (items || '<div class="card empty">Request not found.</div>') : listHtml));
   }
 
@@ -1200,8 +1224,16 @@
     var no = String(ui.pra.pf.no).trim(), it = String(ui.pra.pf.item).trim();
     if (field === 'pf.no' && no && !/^[0-9]{10}$/.test(no)) return 'The PR number must be 10 digits.';
     if (field === 'pf.item' && it && !/^[0-9]+$/.test(it)) return 'The item number must be numbers only.';
-    if (/^[0-9]{10}$/.test(no) && /^[0-9]+$/.test(it) && D.prItemExists(no, it)) return 'PR ' + no + ' item ' + it + ' already exists.';
+    if (/^[0-9]{10}$/.test(no) && /^[0-9]+$/.test(it)) return prSapMsg(no, it);
     return '';
+  }
+  // the PR number and item must exist in SAP, and must not already belong to another request
+  function prSapMsg(no, it) {
+    var strip = function (v) { return String(v).replace(/^0+/, ''); }, pr = D.purchaseRequest(no);
+    if (!pr) return 'PR ' + no + ' is not found in SAP.';
+    if (!pr.items.some(function (x) { return strip(x.item) === strip(it); })) return 'Item ' + strip(it) + ' is not found in PR ' + no + ' in SAP.';
+    var used = D.prApprovals().filter(function (r) { return r.id !== ui.pra.rev && r.prNo && String(r.prNo) === no && strip(r.prItem) === strip(it); })[0];
+    return used ? 'PR ' + no + ' item ' + strip(it) + ' is already linked to ' + used.id + '.' : '';
   }
   function setPraErr(m) { ui.pra.err = m; var el = document.getElementById('pra-err'); if (el) el.textContent = m; }
   function rerender() { route(); focusDlg(); }
@@ -1305,6 +1337,7 @@
   document.addEventListener('click', function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute('data-overlay')) { ui.modal = null; ui.err = ''; ui.prf = { open: false }; ui.pra.rev = ''; rerender(); return; }
     var b = e.target.closest && e.target.closest('[data-act]');
+    if (b && b.tagName === 'TR' && e.target.closest('a[href]')) return;   // a link inside a clickable row goes to its own page
     if (ui.pmenu && !(b && b.getAttribute('data-act') === 'pra-more')) { ui.pmenu = null; if (!b || b.disabled) { rerender(); return; } }
     if (ui.pra && ui.pra.dm && !(b && b.getAttribute('data-act') === 'pra-dm')) { ui.pra.dm = false; if (!b || b.disabled) { rerender(); return; } }
     if (ui.pa && ui.pa.fo && !(b && (b.getAttribute('data-act') === 'pa-fo' || b.closest('[data-fmenu]')))) { ui.pa.fo = false; if (!b || b.disabled) { rerender(); return; } }
@@ -1365,7 +1398,7 @@
       if (!String(pf.no).trim() || !String(pf.item).trim()) { ui.pra.err = 'Enter the PR number and item number.'; rerender(); return; }
       if (!/^\d{10}$/.test(String(pf.no).trim())) { ui.pra.err = 'The PR number must be 10 digits.'; rerender(); return; }
       if (!/^\d+$/.test(String(pf.item).trim())) { ui.pra.err = 'The item number must be numbers only.'; rerender(); return; }
-      if (D.prItemExists(String(pf.no).trim(), String(pf.item).trim())) { ui.pra.err = 'PR ' + String(pf.no).trim() + ' item ' + String(pf.item).trim() + ' already exists.'; rerender(); return; }
+      var sapMsg = prSapMsg(String(pf.no).trim(), String(pf.item).trim()); if (sapMsg) { ui.pra.err = sapMsg; rerender(); return; }
       if (!D.convertToPr(id, String(pf.no).trim(), String(pf.item).trim())) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say(id + ' converted to PR ' + pf.no.trim() + '.'); return;
     }
     if (act === 'pra-conv') { ui.pra.conv = true; ui.pra.cvf = { res: '', items: '' }; ui.pra.err = ''; rerender(); return; }
@@ -1454,8 +1487,8 @@
     if (act === 'mp-go-ap') { ui.ap.status = 'Approved'; location.hash = '#/approvals'; rerender(); return; }
     if (act === 'mp-as-super') { D.setRole('superintendent'); ui.mp = null; location.hash = '#/approvals'; rerender(); return; }
     if (act === 'mp-as-sup') { D.setRole('supervisor'); ui.mp = null; ui.apds = {}; location.hash = '#/manpower'; rerender(); return; }
-    if (act === 'mp-clear') { ui.mp = mpNew(); rerender(); return; }
-    if (act === 'mp-new') { ui.mp = mpNew(); rerender(); return; }
+    if (act === 'mp-clear' || act === 'mp-new') { ui.mp = mpNew(); ui.mp.open = true; rerender(); window.scrollTo(0, 0); var f0 = document.getElementById('mp-pick'); if (f0) f0.focus(); return; }
+    if (act === 'mp-close') { ui.mp = mpNew(); rerender(); window.scrollTo(0, 0); var nb = document.querySelector('[data-act="mp-new"]'); if (nb) nb.focus(); return; }
     if (act === 'mp-submit') {
       var mq = mpState(), me = mpValidate(mq);
       if (me) { mq.err = me; rerender(); window.scrollTo(0, 0); return; }
@@ -1493,6 +1526,6 @@
     var ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     rerender();
   });
-  window.addEventListener('hashchange', function () { ui.modal = null; ui.err = ''; route(); });
+  window.addEventListener('hashchange', function (e) { var o = String(e.oldURL || '').split('#')[1]; ui.from = o ? '#' + o : ''; ui.modal = null; ui.err = ''; route(); });
   route(); desktopAlerts();
 })();
