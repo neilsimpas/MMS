@@ -533,6 +533,7 @@ window.Data = (function () {
     users: function () { return window.SAP.users; },
     workOrders: workOrders, workOrder: workOrder, notifications: notifications, notification: notification,
     workOrderHistory: workOrderHistory, notifHistory: notifHistory,
+    reservation: function (no) { return (SAP.reservations || []).filter(function (x) { return x.res === String(no).trim(); })[0] || null; },
     purchaseRequestItems: purchaseRequestItems, purchaseRequest: purchaseRequest, purchaseOrderItems: purchaseOrderItems, purchaseOrder: purchaseOrder,
     materials: materials, materialsAsOf: materialsAsOf, sections: sections,
     role: role, setRole: setRole, accounts: accounts, account: account, setAccount: setAccount, inScope: inScope, canApprove: canApprove, techKey: techKey, inchargeChoices: inchargeChoices, visibleRequests: visibleRequests,

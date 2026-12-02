@@ -575,8 +575,11 @@
         btns = bt(' primary', 'pra-pr-open', 'Enter PR details');
       } else if (ui.pra.conv && r.status === 'Approved' && stockR && !r.conv) {
         hideDl = true;
-        mid = '<div class="field"><label for="cv-res">Reservation number <span class="req">*</span></label><input type="text" id="cv-res" data-pra="cv.res" value="' + esc(ui.pra.cvf.res) + '"></div><div class="field"><label for="cv-items">Item number/s <span class="req">*</span></label><input type="text" id="cv-items" data-pra="cv.items" value="' + esc(ui.pra.cvf.items) + '"></div>';
-        btns = bt(' primary', 'pra-conv-send', 'Submit request');
+        var cvf = ui.pra.cvf, cvr = cvf.found ? D.reservation(cvf.res) : null;
+        mid = '<div class="field"><label for="cv-res">Reservation number <span class="req">*</span></label><input type="text" id="cv-res" inputmode="numeric" maxlength="10" data-pra="cv.res" value="' + esc(cvf.res) + '"></div>' +
+          (cvr ? '<fieldset class="field" style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Items to convert <span class="req">*</span></legend><div style="display:flex;flex-direction:column;gap:6px">' +
+            cvr.items.map(function (it) { var n = String(it.item).replace(/^0+/, ''); return '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-pra="cv.sel" data-item="' + esc(n) + '"' + (cvf.sel[n] ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + esc(n) + '</b> · ' + esc(it.mat) + ' · ' + esc(it.text) + ' <span class="muted">(' + esc(it.qty) + ' ' + esc(it.uom) + ')</span></span></label>'; }).join('') + '</div></fieldset>' : '');
+        btns = cvr ? bt(' primary', 'pra-conv-send', 'Submit request') : bt(' primary', 'pra-conv-find', 'Find reservation');
       } else {
         extra = (r.io ? row('IO', esc(r.io)) : '') + rem;
         if (r.status === 'Approved' && stockR && !r.conv) btns = bt(' primary', 'pra-conv', 'Request for PR conversion');
@@ -1213,8 +1216,14 @@
     ui.ap.status = 'Sent to BPPMS'; ui.modal = { type: 'sent', id: id, to: to }; return true;
   }
   var lastDlg = '', trig = '';   // trig: selector of the control that opened the window, so focus goes back to it on close
+  var lastMod = '';
   function focusDlg() {
-    var d = document.querySelector('.dialog[aria-labelledby="prf-title"], .dialog[aria-labelledby="pra-title"]');
+    var m0 = document.querySelector('.dialog[aria-modal="true"]:not([aria-labelledby="prf-title"]):not([aria-labelledby="pra-title"])');
+    if (m0) {   // other pop-ups (confirmations etc.): move keyboard focus in once when they open
+      var mk0 = ui.modal ? String(ui.modal.type) + '|' + String(ui.modal.id) : 'x';
+      if (mk0 !== lastMod) { lastMod = mk0; var f1 = m0.querySelector('input:not([readonly]):not([type=hidden]), select, textarea:not([readonly])') || m0.querySelector('.btn.primary') || m0.querySelector('button'); if (f1) f1.focus(); }
+    } else lastMod = '';
+    var d =document.querySelector('.dialog[aria-labelledby="prf-title"], .dialog[aria-labelledby="pra-title"]');
     if (!d) { if (lastDlg && trig) { var tb = document.querySelector(trig); if (tb) tb.focus(); } lastDlg = ''; return; }
     var key = d.getAttribute('aria-labelledby') + '|' + (ui.pra.rev || '') + '|' + ['edit', 'ret', 'conv', 'cp', 'pr', 'cc', 'cq'].map(function (k) { return ui.pra[k] ? 1 : 0; }).join('');
     if (key === lastDlg) return; lastDlg = key;
@@ -1265,7 +1274,8 @@
     if (pak === 'aq') { ui.pra.aq = e.target.value; var ar = D.prApprovals().filter(function (x) { return x.id === ui.pra.rev; })[0], nt = document.getElementById('pra-nt'); if (ar && nt) nt.textContent = 'New total: PHP ' + amt(newAmt(ar)); return; }
     if (pak === 'rem') { ui.pra.rem = e.target.value; return; }
     if (pak && pak.indexOf('pf.') === 0) { ui.pra.pf[pak.slice(3)] = e.target.value; if (ui.pra.err) setPraErr(praPfMsg(pak)); return; }
-    if (pak && pak.indexOf('cv.') === 0) { ui.pra.cvf[pak.slice(3)] = e.target.value; return; }
+    if (pak === 'cv.sel') { ui.pra.cvf.sel[e.target.getAttribute('data-item')] = e.target.checked; ui.pra.err = ''; return; }
+    if (pak === 'cv.res') { var wasFound = ui.pra.cvf.found; ui.pra.cvf.res = e.target.value; if (wasFound) { ui.pra.cvf.found = false; ui.pra.cvf.sel = {}; rerender(); var rf = document.getElementById('cv-res'); if (rf) { rf.focus(); rf.setSelectionRange(rf.value.length, rf.value.length); } } return; }
     if (pak && pak.indexOf('ef.') === 0) { ui.pra.ef[pak.slice(3)] = e.target.value; var pt2 = document.getElementById('pra-total'); if (pt2) pt2.value = amt((parseFloat(ui.pra.ef.qty) || 0) * (parseFloat(ui.pra.ef.price) || 0)); return; }
     var pk = e.target.getAttribute && e.target.getAttribute('data-prf');
     if (pk) { ui.prf[pk] = e.target.value; if (pk === 'qty' || pk === 'unit') { var pt = document.getElementById('prf-total'); if (pt) pt.value = prfTotal() ? amt(prfTotal()) : ''; } if (pk === 'short') { var pc = document.getElementById('prf-cnt'); if (pc) pc.textContent = e.target.value.length + '/40'; } return; }
@@ -1309,6 +1319,11 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (ui.pmenu || (ui.pra && ui.pra.dm)) {   // small pop-up menus close first, and focus goes back to the button that opened them
+        var mid0 = ui.pmenu; ui.pmenu = null; if (ui.pra) ui.pra.dm = false; rerender();
+        var mb = document.querySelector(typeof mid0 === 'string' && mid0 ? '[data-act="pra-more"][data-id="' + mid0 + '"]' : '[data-act="pra-dm"]'); if (mb) mb.focus();
+        return;
+      }
       if (ui.modal) { ui.modal = null; ui.err = ''; rerender(); }
       else if (ui.prf.open) { ui.prf = { open: false }; rerender(); }
       else if (ui.pa && ui.pa.fo && !ui.pra.rev) { ui.pa.fo = false; rerender(); }
@@ -1338,6 +1353,7 @@
     if (e.target.hasAttribute && e.target.hasAttribute('data-overlay')) { ui.modal = null; ui.err = ''; ui.prf = { open: false }; ui.pra.rev = ''; rerender(); return; }
     var b = e.target.closest && e.target.closest('[data-act]');
     if (b && b.tagName === 'TR' && e.target.closest('a[href]')) return;   // a link inside a clickable row goes to its own page
+    if (b && b.tagName === 'TR' && e.detail > 0) { var sl = window.getSelection && window.getSelection(); if (sl && !sl.isCollapsed && String(sl).trim()) return; }   // highlighting text in a row must not open it
     if (ui.pmenu && !(b && b.getAttribute('data-act') === 'pra-more')) { ui.pmenu = null; if (!b || b.disabled) { rerender(); return; } }
     if (ui.pra && ui.pra.dm && !(b && b.getAttribute('data-act') === 'pra-dm')) { ui.pra.dm = false; if (!b || b.disabled) { rerender(); return; } }
     if (ui.pa && ui.pa.fo && !(b && (b.getAttribute('data-act') === 'pa-fo' || b.closest('[data-fmenu]')))) { ui.pa.fo = false; if (!b || b.disabled) { rerender(); return; } }
@@ -1401,11 +1417,22 @@
       var sapMsg = prSapMsg(String(pf.no).trim(), String(pf.item).trim()); if (sapMsg) { ui.pra.err = sapMsg; rerender(); return; }
       if (!D.convertToPr(id, String(pf.no).trim(), String(pf.item).trim())) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say(id + ' converted to PR ' + pf.no.trim() + '.'); return;
     }
-    if (act === 'pra-conv') { ui.pra.conv = true; ui.pra.cvf = { res: '', items: '' }; ui.pra.err = ''; rerender(); return; }
+    if (act === 'pra-conv') { ui.pra.conv = true; ui.pra.cvf = { res: '', found: false, sel: {} }; ui.pra.err = ''; rerender(); return; }
+    if (act === 'pra-conv-find') {
+      var cfr = String(ui.pra.cvf.res).trim();
+      if (/^\d{1,10}$/.test(cfr)) cfr = ('0000000000' + cfr).slice(-10);
+      if (!cfr) ui.pra.err = 'Enter the reservation number.';
+      else if (!/^\d{10}$/.test(cfr)) ui.pra.err = 'The reservation number must be numbers only, up to 10 digits.';
+      else if (!D.reservation(cfr)) ui.pra.err = 'Reservation ' + cfr + ' is not found in SAP.';
+      else { ui.pra.err = ''; ui.pra.cvf.res = cfr; ui.pra.cvf.found = true; ui.pra.cvf.sel = {}; }
+      rerender(); return;
+    }
     if (act === 'pra-conv-send') {
-      var cf = ui.pra.cvf;
-      if (!String(cf.res).trim() || !String(cf.items).trim()) { ui.pra.err = 'Enter the reservation number and item number/s.'; rerender(); return; }
-      if (!D.requestPrConversion(id, String(cf.res).trim(), String(cf.items).trim())) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say('PR conversion requested for ' + id + '.'); return;
+      var cf = ui.pra.cvf, cvr2 = D.reservation(cf.res);
+      var picked = cvr2 ? cvr2.items.map(function (it) { return String(it.item).replace(/^0+/, ''); }).filter(function (n) { return cf.sel[n]; }) : [];
+      if (!cvr2) { ui.pra.err = 'Find the reservation first.'; rerender(); return; }
+      if (!picked.length) { ui.pra.err = 'Select at least one item.'; rerender(); return; }
+      if (!D.requestPrConversion(id, String(cf.res).trim(), picked.join(', '))) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say('PR conversion requested for ' + id + '.'); return;
     }
     if (act === 'pra-edit') {
       ui.pra.edit = true;

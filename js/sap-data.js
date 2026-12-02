@@ -142,6 +142,18 @@ window.SAP.ios = [
   { io: '18000131', desc: 'PM/PdM', budget: 1000000, group: 'MECHANICAL' },
   { io: '18000132', desc: 'Annual Outage', budget: 5000000, group: 'MECHANICAL' }
 ];
+/* Reservations (SAP RESB). One row per reservation item. Used to look up the items when requesting a PR conversion. */
+window.SAP.reservations = [
+  { res: '0000012345', wo: '8000001630', sec: 'MECH-BLR', items: [
+    { item: '0001', mat: '20341872', text: 'Bed ash cooler drive chain', qty: 1, uom: 'SET' },
+    { item: '0002', mat: '20341873', text: 'Chain connecting link', qty: 4, uom: 'PC' },
+    { item: '0003', mat: '20341880', text: 'Drive sprocket, 22T', qty: 2, uom: 'PC' } ] },
+  { res: '0000012388', wo: '8000001594', sec: 'MECH-BLR', items: [
+    { item: '0001', mat: '20352210', text: 'Spherical roller bearing, ID fan DE', qty: 2, uom: 'PC' },
+    { item: '0002', mat: '20352211', text: 'Labyrinth seal set, ID fan', qty: 2, uom: 'SET' } ] },
+  { res: '0000012402', wo: '8000001618', sec: 'MECH-BLR', items: [
+    { item: '0001', mat: '20338904', text: 'Gravimetric feeder belt, 36"', qty: 1, uom: 'PC' } ] }
+];
 window.SAP.prApprovals = [
   { id: 'PRA-2026-0005', date: '2026-10-14', sec: 'MECH-BLR', text: 'Gauge isolation needle valve, 1/2"', amount: 3850, by: 'Ronnel A. Flores', status: 'Pending approval', io: '' },
   { id: 'PRA-2026-0004', date: '2026-10-13', sec: 'MECH-STG', text: 'Turbine lube oil filter elements', amount: 75600, by: 'Ronnel A. Flores', status: 'Pending approval', io: '' },
