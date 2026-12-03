@@ -523,7 +523,7 @@
     }
     D.addPrApproval(r); ui.prf = { open: false }; say(r.id + ' submitted.'); return '';
   }
-  var PRA_STATUS = { 'Pending approval': ['#FEF3C7', '#78350F'], 'Approved': ['#DBEAFE', '#1E40AF'], 'For PR conversion': ['#FFEDD5', '#9A3412'], 'PR Created': ['#E0E7FF', '#3730A3'], 'Converted to PO': ['#DCFCE7', '#14532D'], 'Delivered': ['#CCFBF1', '#115E59'], 'Returned to requestor': ['#FEE2E2', '#991B1B'] };
+  var PRA_STATUS = { 'Pending approval': ['#FEF3C7', '#78350F'], 'Approved': ['#DBEAFE', '#1E40AF'], 'For PR conversion': ['#FFEDD5', '#9A3412'], 'PR Created': ['#E0E7FF', '#3730A3'], 'Converted to PO': ['#DCFCE7', '#14532D'], 'Delivered': ['#CCFBF1', '#115E59'], 'Returned to requestor': ['#FEE2E2', '#991B1B'], 'Tagged for deletion': ['#FCE7F3', '#9D174D'], 'Deleted': ['#E5E7EB', '#374151'] };
   var STALE = 'This request has changed. Close this window and open it again.';
   var ICO = {
     pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
@@ -532,6 +532,10 @@
   };
   function menuItem(act, id, ic, label, red, off) { return '<button type="button" role="menuitem"' + (off ? ' disabled aria-disabled="true"' : '') + ' data-act="' + act + '" data-id="' + esc(id) + '" style="display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;cursor:' + (off ? 'not-allowed' : 'pointer') + ';text-align:left;min-height:40px;padding:0 12px;font:inherit;font-size:14px;color:' + (off ? '#9CA3AF' : red ? '#B91C1C' : '#374151') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ic + '</svg>' + label + '</button>'; }
   function isApprover() { return D.account().level === 'superintendent'; }
+  function approverMenu(r) {   // superintendent actions on an approved item (each is grayed out when it no longer applies)
+    var ok = r.status === 'Approved';
+    return [['pra-m-tqty', ICO.pen, 'Change qty', !(ok && r.qty)], ['pra-m-tio', ICO.pen, 'Transfer IO', !ok], ['pra-m-tdel', ICO.undo, 'Tag for deletion', ['Approved', 'For PR conversion', 'PR Created'].indexOf(r.status) < 0]];
+  }
   function ioList() { var me = D.account(); return window.SAP.ios.filter(function (x) { return me.scopeAll || me.group === x.group; }); }
   function ioLeft(x) { return x.budget - D.prApprovals().filter(function (r) { return r.io === x.io && ['Approved', 'For PR conversion', 'PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0; }).reduce(function (s, r) { return s + r.amount; }, 0); }
   function newAmt(r) { var q = parseFloat(ui.pra.aq); return r.qty && q > 0 ? q * (r.amount / r.qty) : r.amount; }
@@ -586,6 +590,12 @@
         else if (r.status === 'Approved' && !stockR) btns = bt(' primary', 'pra-cp', 'Create PR') + bt('', 'pra-edit', 'Edit');
         else if (['Pending approval', 'Returned to requestor'].indexOf(r.status) >= 0) btns = bt(' primary', 'pra-edit', 'Edit');
       }
+    } else if (ui.pra.tx === 'io' && r.status === 'Approved') {
+      hideDl = true; mid = ioSel + bal(); btns = bt(' primary', 'pra-save', 'Transfer') + bt('', 'pra-close', 'Cancel');
+    } else if (ui.pra.tx === 'qty' && r.status === 'Approved' && r.qty) {
+      hideDl = true; mid = '<div class="field"><label for="pra-qty">New qty <span class="req">*</span></label><input type="number" id="pra-qty" min="0" step="any" data-pra="aq" value="' + esc(ui.pra.aq) + '"><div class="small muted" id="pra-nt">New total: PHP ' + amt(newAmt(r)) + '</div></div>'; btns = bt(' primary', 'pra-qty-save', 'Save') + bt('', 'pra-close', 'Cancel');
+    } else if (ui.pra.tx === 'del' && ['Approved', 'For PR conversion', 'PR Created'].indexOf(r.status) >= 0) {
+      hideDl = true; mid = '<div>Tagging ' + esc(r.id) + ' for deletion releases PHP ' + amt(r.amount) + ' back to IO ' + esc(r.io || '') + '. Once the PR item is deleted in SAP, the status changes to Deleted.</div>'; btns = bt(' primary', 'pra-tag', 'Tag for deletion') + bt('', 'pra-close', 'Cancel');
     } else if (r.status === 'Pending approval') {
       if (ui.pra.ret) { hideDl = true; mid = '<div class="field"><label for="pra-rem">Remarks <span class="req">*</span></label><textarea id="pra-rem" rows="3" data-pra="rem" placeholder="Tell the requestor what to fix">' + esc(ui.pra.rem || '') + '</textarea></div>'; btns = bt(' primary', 'pra-reject', 'Return to requestor') + bt('', 'pra-ret-no', 'Back'); }
       else {
@@ -611,7 +621,7 @@
   function eyeBtn(act, id, extra) { return '<button type="button" class="btn" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="Review" title="Review" style="height:36px;width:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;' + (extra || '') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button>'; }
   function moreBtn(id) { return '<button type="button" class="btn" data-act="pra-more" data-id="' + esc(id) + '" aria-label="More actions" aria-haspopup="menu" title="More" style="height:30px;width:34px;padding:0;display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>'; }
   function praProgress(r) {
-    var ev = [{ l: 'Submitted', who: r.by, when: r.date, sub: r.id }].concat(D.praTimeline(r)), cur = { 'Pending approval': 0, 'Returned to requestor': 0, 'Approved': 1, 'For PR conversion': 2, 'PR Created': 3, 'Converted to PO': 4, 'Delivered': 5 }[r.status] || 0;
+    var ev = [{ l: 'Submitted', who: r.by, when: r.date, sub: r.id }].concat(D.praTimeline(r)), cur = { 'Pending approval': 0, 'Returned to requestor': 0, 'Approved': 1, 'For PR conversion': 2, 'PR Created': 3, 'Converted to PO': 4, 'Delivered': 5 }[r.status] || (r.status === 'Deleted' || r.status === 'Tagged for deletion' ? 9 : 0);
     var fut = [['Approved', 1], ['PR conversion requested', 2], ['PR created', 3], ['Converted to PO', 4], ['Delivered', 5]].filter(function (s) { return s[1] > cur && (s[1] !== 2 || r.mat); });
     var line = '<span style="position:absolute;left:6px;top:14px;bottom:-18px;width:2px;background:var(--line)"></span>';
     var all = ev.map(function (e) { return { l: e.l, done: true, who: e.who, when: e.when, sub: e.sub, note: e.note }; }).concat(fut.map(function (s, i) { return { l: s[0], done: false, now: i === 0 }; }));
@@ -675,6 +685,7 @@
         pmi.push(['pra-review', ICO.eye, 'View details']);
       }
       else if (pmr && isApprover() && pmr.status === 'Pending approval') pmi = [['pra-review', ICO.check, 'Approve'], ['pra-review', ICO.eye, 'View details']];
+      else if (pmr && isApprover() && pmr.status !== 'Returned to requestor') pmi = approverMenu(pmr).concat([['pra-review', ICO.eye, 'View details']]);
       if (!pmi.length) pmi = [['pra-review', ICO.eye, 'View details']];
     }
     var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2], false, m[3]); }).join('') + '</div>' : '';
@@ -684,6 +695,21 @@
       '<div class="scroll"><table class="vmid" style="min-width:1150px"><thead><tr>' + th('PA#', 'id') + th('Material #', 'mat') + th('Description', 'text').replace('cursor:pointer', 'width:320px;cursor:pointer') + th('Requested by', 'by') + th('Section', 'sec') + th('Qty', 'qty', true) + th('Total Amount', 'amount', true) + th('Status', 'status') + th('IO', 'io') + th('PR', 'ref') + '<th></th></tr></thead><tbody>' + (body || '<tr><td colspan="11" class="empty">' + empty + '</td></tr>') + '</tbody></table></div>' +
       '<div class="small muted" style="padding:12px 18px;border-top:1px solid var(--line)">Showing ' + rows.length + ' of ' + reqs.length + ' requests</div></div>' + pm);
   }
+  function viewIoItems(io) {
+    var iox = ioList().filter(function (x) { return x.io === io; })[0];
+    if (!iox) return shell('bo', backLink('#/budget-overview', 'Back to Budget Overview') + '<div class="empty">Internal order not found.</div>');
+    var its = D.prApprovals().filter(function (r) { return r.io === io && ['Approved', 'For PR conversion', 'PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0; }).sort(function (a, b) { return b.date.localeCompare(a.date) || b.id.localeCompare(a.id); });
+    var tot = its.reduce(function (s, r) { return s + r.amount; }, 0);
+    var rows = its.map(function (r) { return '<tr><td class="mono">' + esc(r.id) + '</td><td>' + (r.mat ? '<a href="#/material/' + esc(r.mat) + '">' + esc(r.mat) + '</a>' : '') + '</td><td>' + esc(r.text) + '</td><td>' + esc(r.by || '') + '</td><td>' + esc(r.sec || '') + '</td><td style="text-align:right">' + (r.qty ? esc(r.qty) : '') + '</td><td style="text-align:right">' + amt(r.amount) + '</td><td>' + esc(r.status) + '</td><td>' + prLink(r) + '</td><td style="text-align:right">' + moreBtn(r.id) + '</td></tr>'; }).join('');
+    var pmr = ui.pmenu && its.filter(function (x) { return x.id === ui.pmenu.id; })[0];
+    var pmi = pmr ? (isApprover() ? approverMenu(pmr) : []).concat([['pra-review', ICO.eye, 'View details']]) : [];
+    var pm = pmr ? '<div data-pmenu role="menu" style="position:fixed;left:' + Math.max(8, ui.pmenu.x - 210) + 'px;top:' + ui.pmenu.y + 'px;width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:50">' + pmi.map(function (m) { return menuItem(m[0], pmr.id, m[1], m[2], false, m[3]); }).join('') + '</div>' : '';
+    return shell('bo', backLink('#/budget-overview', 'Back to Budget Overview') +
+      '<div class="f"><span class="small muted">Budget Overview</span><h1>IO ' + esc(iox.io) + ' · ' + esc(iox.desc) + '</h1></div>' +
+      '<div class="cards"><div class="stat"><span>Budget</span><b style="font-size:22px">PHP ' + amt(iox.budget) + '</b></div><div class="stat"><span>Approved items</span><b style="font-size:22px">PHP ' + amt(tot) + '</b></div><div class="stat"><span>Remaining</span><b style="font-size:22px">PHP ' + amt(iox.budget - tot) + '</b></div></div>' +
+      '<div class="tablecard"><div class="scroll"><table class="vmid" style="min-width:900px"><thead><tr><th>PA#</th><th>Material #</th><th style="width:320px">Description</th><th>Requested by</th><th>Section</th><th style="text-align:right">Qty</th><th style="text-align:right">Amount</th><th>Status</th><th>PR</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="10" class="empty">No approved items under this IO yet.</td></tr>') + '</tbody></table></div>' +
+      '<div class="small muted" style="padding:12px 18px;border-top:1px solid var(--line)">' + its.length + ' item' + (its.length === 1 ? '' : 's') + '</div></div>' + pm);
+  }
   function viewBudgetOverview() {
     var ios = ioList(), all = D.prApprovals();
     var rows = ios.map(function (x) { var rem = ioLeft(x), used = x.budget - rem; return { io: x.io, desc: x.desc, budget: x.budget, used: used, rem: rem, pct: x.budget > 0 ? used / x.budget * 100 : 0 }; });
@@ -691,7 +717,7 @@
     var waiting = all.filter(function (r) { return r.status === 'Pending approval' && D.inScope(r.sec); }).reduce(function (s, r) { return s + r.amount; }, 0);
     var cards = [['Total Budget', total], ['Used', used], ['Remaining', total - used], ['Waiting for approval', waiting]];
     var bar = function (p) { var c = p >= 90 ? '#DC2626' : p >= 70 ? '#F59E0B' : '#3B5BDB'; return '<div style="display:flex;align-items:center;gap:10px;min-width:180px"><div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(p) + '" aria-label="Budget used" style="flex:1;height:8px;border-radius:4px;background:#E5E7EB;overflow:hidden"><div style="width:' + Math.min(100, p) + '%;height:100%;background:' + c + '"></div></div><span style="width:44px;text-align:right;font-variant-numeric:tabular-nums">' + p.toFixed(1) + '%</span></div>'; };
-    var body = rows.map(function (r) { return '<tr><td class="mono" style="font-weight:600">' + esc(r.io) + '</td><td>' + esc(r.desc) + '</td><td style="text-align:right">' + amt(r.budget) + '</td><td style="text-align:right">' + amt(r.used) + '</td><td style="text-align:right;' + (r.rem < 0 ? 'color:#B91C1C' : '') + '">' + amt(r.rem) + (r.rem < 0 ? ' <span class="small">(over budget)</span>' : '') + '</td><td>' + bar(r.pct) + '</td></tr>'; }).join('');
+    var body = rows.map(function (r) { return '<tr><td class="mono" style="font-weight:600"><a href="#/budget-overview/' + encodeURIComponent(r.io) + '" title="Show approved items">' + esc(r.io) + '</a></td><td>' + esc(r.desc) + '</td><td style="text-align:right">' + amt(r.budget) + '</td><td style="text-align:right">' + amt(r.used) + '</td><td style="text-align:right;' + (r.rem < 0 ? 'color:#B91C1C' : '') + '">' + amt(r.rem) + (r.rem < 0 ? ' <span class="small">(over budget)</span>' : '') + '</td><td>' + bar(r.pct) + '</td></tr>'; }).join('');
     return shell('bo', '<div class="f"><span class="small muted">Purchasing</span><h1>Budget Overview</h1></div>' +
       '<div class="cards">' + cards.map(function (c) { return '<div class="stat"><span>' + esc(c[0]) + '</span><b style="font-size:22px">PHP ' + amt(c[1]) + '</b></div>'; }).join('') + '</div>' +
       '<div class="tablecard"><div class="scroll"><table class="vmid" style="min-width:820px"><thead><tr><th>IO#</th><th>IO Description</th><th style="text-align:right">Budget</th><th style="text-align:right">Committed in MMS</th><th style="text-align:right">Remaining</th><th>% Used</th></tr></thead><tbody>' + (body || '<tr><td colspan="6" class="empty">No internal orders for your section.</td></tr>') + '</tbody></table></div></div>');
@@ -1178,7 +1204,7 @@
     else if (p[0] === 'equipment') html = p[1] ? viewEquipmentDetail(p[1]) : viewEquipment();
     else if (p[0] === 'pr-approval') html = (role === 'supervisor' || D.account().level === 'superintendent') ? viewPrApproval() : shell('pra', '<div class="f"><span class="small muted">Purchasing</span><h1>Purchase Approval</h1></div><div class="card"><div class="muted">Coming soon.</div></div>');
     else if (p[0] === 'pr-conversion') html = viewPrConversion();
-    else if (p[0] === 'budget-overview') html = viewBudgetOverview();
+    else if (p[0] === 'budget-overview') html = p[1] ? viewIoItems(decodeURIComponent(p[1])) : viewBudgetOverview();
     else if (p[0] === 'manpower') html = viewManpower();
     else if (p[0] === 'approvals') html = viewApprovals();
     else if (p[0] === 'material') html = viewMaterialDetail(p[1]);
@@ -1321,7 +1347,7 @@
     if (e.key === 'Escape') {
       if (ui.pmenu || (ui.pra && ui.pra.dm)) {   // small pop-up menus close first, and focus goes back to the button that opened them
         var mid0 = ui.pmenu; ui.pmenu = null; if (ui.pra) ui.pra.dm = false; rerender();
-        var mb = document.querySelector(typeof mid0 === 'string' && mid0 ? '[data-act="pra-more"][data-id="' + mid0 + '"]' : '[data-act="pra-dm"]'); if (mb) mb.focus();
+        var mb = document.querySelector(mid0 && mid0.id ? '[data-act="pra-more"][data-id="' + mid0.id + '"]' : '[data-act="pra-dm"]'); if (mb) mb.focus();
         return;
       }
       if (ui.modal) { ui.modal = null; ui.err = ''; rerender(); }
@@ -1366,7 +1392,7 @@
     if (act === 'pa-fs') { var fv = b.getAttribute('data-v'), fl = ui.pa.st ? ui.pa.st.split(',') : [], fx = fl.indexOf(fv); if (fx >= 0) fl.splice(fx, 1); else fl.push(fv); ui.pa.st = fl.join(','); rerender(); return; }
     if (act === 'pa-clear') { ui.pa.q = ''; ui.pa.st = ''; rerender(); return; }
     if (act === 'pa-sort') { var sk = b.getAttribute('data-k'); if (ui.pa.sort === sk) ui.pa.dir = -ui.pa.dir; else { ui.pa.sort = sk; ui.pa.dir = 1; } rerender(); return; }
-    if (act.indexOf('pra-m-') === 0) { var pm0 = D.prApprovals().filter(function (x) { return x.id === id; })[0]; ui.pra = { rev: id, io: pm0 && pm0.status === 'Approved' ? pm0.io : '', aq: pm0 ? pm0.qty || '' : '', err: '' }; act = 'pra-' + act.slice(6); }
+    if (act.indexOf('pra-m-') === 0) { var pm0 = D.prApprovals().filter(function (x) { return x.id === id; })[0]; ui.pra = { rev: id, io: pm0 && pm0.status === 'Approved' ? pm0.io : '', aq: pm0 ? pm0.qty || '' : '', err: '' }; act = 'pra-' + act.slice(6); if (/^pra-t(io|qty|del)$/.test(act)) { ui.pra.tx = act.slice(5); rerender(); return; } }
     if (act === 'mp-step') { var mi = +b.getAttribute('data-i'), mp = mpState(), pn = D.manpowerPositions()[mi].pos; mp.qty[pn] = Math.max(0, Math.min(99, (parseInt(mp.qty[pn], 10) || 0) + (+b.getAttribute('data-d')))); var inp = document.querySelector('input[data-mp="qty"][data-i="' + mi + '"]'); if (inp) inp.value = mp.qty[pn]; mp.err = ''; if (mp.qty[pn] === 0) rerender(); else mpRefresh(); return; }
     if (act === 'mp-approve' || act === 'mp-reject') {
       var rid = b.getAttribute('data-id'), rta = document.getElementById('ap-r-' + rid), rtx = rta ? rta.value.trim() : '';
@@ -1415,7 +1441,9 @@
       if (!/^\d{10}$/.test(String(pf.no).trim())) { ui.pra.err = 'The PR number must be 10 digits.'; rerender(); return; }
       if (!/^\d+$/.test(String(pf.item).trim())) { ui.pra.err = 'The item number must be numbers only.'; rerender(); return; }
       var sapMsg = prSapMsg(String(pf.no).trim(), String(pf.item).trim()); if (sapMsg) { ui.pra.err = sapMsg; rerender(); return; }
-      if (!D.convertToPr(id, String(pf.no).trim(), String(pf.item).trim())) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say(id + ' converted to PR ' + pf.no.trim() + '.'); return;
+      var qr = D.prApprovals().filter(function (x) { return x.id === id; })[0], qh = D.purchaseRequest(String(pf.no).trim()), qi = qh && qh.items.filter(function (i) { return String(i.item).replace(/^0+/, '') === String(pf.item).trim().replace(/^0+/, ''); })[0];
+      var qNote = qr && qr.qty && qi && Number(qi.qty) !== Number(qr.qty) ? ' Qty follows SAP: ' + qr.qty + ' → ' + qi.qty + '.' : '';
+      if (!D.convertToPr(id, String(pf.no).trim(), String(pf.item).trim())) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say(id + ' converted to PR ' + pf.no.trim() + '.' + qNote); return;
     }
     if (act === 'pra-conv') { ui.pra.conv = true; ui.pra.cvf = { res: '', found: false, sel: {} }; ui.pra.err = ''; rerender(); return; }
     if (act === 'pra-conv-find') {
@@ -1447,7 +1475,7 @@
       D.editPrApproval(id, e1.status === 'Approved' ? { text: String(ef1.text).trim(), uom: ef1.uom, long: String(ef1.long).trim() } : st1 ? { qty: q1, amount: q1 * p1 } : { text: String(ef1.text).trim(), qty: q1, uom: ef1.uom, long: String(ef1.long).trim(), price: p1, amount: q1 * p1 });
       if (e1.status === 'Returned to requestor') D.decidePrApproval(id, 'Pending approval', '');      ui.pra = { rev: '', io: '', err: '' }; say(id + ' updated.'); return;
     }
-    if (act === 'pra-close') { ui.pra.rev = ''; ui.pra.err = ''; rerender(); return; }
+    if (act === 'pra-close') { ui.pra.rev = ''; ui.pra.tx = ''; ui.pra.err = ''; rerender(); return; }
     if (act === 'pra-return') { ui.pra.ret = true; ui.pra.err = ''; rerender(); return; }
     if (act === 'pra-reject') {
       if (!(ui.pra.rem || '').trim()) { ui.pra.err = 'Enter the remarks.'; rerender(); return; }
@@ -1461,7 +1489,23 @@
       if (io.io !== rq.io && namt > ioLeft(io)) { ui.pra.err = 'The amount is more than the remaining budget of this IO.'; rerender(); return; }
       if (['Pending approval', 'Approved'].indexOf(rq.status) < 0) { ui.pra.err = STALE; rerender(); return; }
       if (qtyChg) D.setPraQty(id, nq, namt, rq.qty);
-      if (!D.decidePrApproval(id, 'Approved', io.io)) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say(id + (act === 'pra-save' ? ' updated. ' : ' approved. ') + 'IO ' + io.io + ' balance: PHP ' + amt(ioLeft(io))); return;
+      var oldIo = rq.status === 'Approved' ? rq.io : '';
+      if (!D.decidePrApproval(id, 'Approved', io.io)) { ui.pra.err = STALE; rerender(); return; }
+      if (oldIo && oldIo !== io.io) D.logPra(id, 'IO transferred', 'IO ' + oldIo + ' → IO ' + io.io + ' · PHP ' + amt(rq.amount) + ' moved', 'io'); ui.pra = { rev: '', io: '', err: '' }; say(id + (act === 'pra-save' ? ' updated. ' : ' approved. ') + 'IO ' + io.io + ' balance: PHP ' + amt(ioLeft(io))); return;
+    }
+    if (act === 'pra-qty-save') {
+      var rq2 = D.prApprovals().filter(function (x) { return x.id === id; })[0], nq2 = parseFloat(ui.pra.aq);
+      if (!rq2 || rq2.status !== 'Approved' || !rq2.qty) { ui.pra.err = STALE; rerender(); return; }
+      if (!(nq2 > 0)) { ui.pra.err = 'Enter the quantity.'; rerender(); return; }
+      var namt2 = nq2 * (rq2.amount / rq2.qty), io2 = ioList().filter(function (x) { return x.io === rq2.io; })[0];
+      if (io2 && namt2 - rq2.amount > ioLeft(io2)) { ui.pra.err = 'The amount is more than the remaining budget of this IO.'; rerender(); return; }
+      if (nq2 !== rq2.qty) D.setPraQty(id, nq2, namt2, rq2.qty);
+      ui.pra = { rev: '', io: '', err: '' }; say(id + ' qty updated. ' + (namt2 < rq2.amount ? 'PHP ' + amt(rq2.amount - namt2) + ' released to IO ' + rq2.io + '.' : '')); return;
+    }
+    if (act === 'pra-tag') {
+      var rq3 = D.prApprovals().filter(function (x) { return x.id === id; })[0], am3 = rq3 ? rq3.amount : 0, io3 = rq3 ? rq3.io : '';
+      if (!D.tagPrDeletion(id)) { ui.pra.err = STALE; rerender(); return; }
+      ui.pra = { rev: '', io: '', err: '' }; say(id + ' tagged for deletion. PHP ' + amt(am3) + ' released to IO ' + io3 + '.'); return;
     }
     if (act === 'pra-cancel') { if (!D.decidePrApproval(id, 'Pending approval', '')) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say('Approval of ' + id + ' cancelled.'); return; }
     if (act === 'prf-open') { ui.prf = prfFresh(); rerender(); return; }

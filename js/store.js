@@ -354,12 +354,16 @@ window.Data = (function () {
       .sort(function (a, b) { return String(b.decidedWhen).localeCompare(String(a.decidedWhen)); });
   }
   var PRA_OLD = { 'Rejected': 'Returned to requestor', 'Pending': 'Pending approval', 'Pending conversion': 'Approved', 'Converted': 'PR Created' };   // names used before the final status list
-  function prApprovals() { return clone(window.SAP.prApprovals).concat(clone(db.prApprovals || [])).map(function (r) { r.status = PRA_OLD[r.status] || r.status; var cv = (db.praConv || {})[r.id]; if (cv) r.conv = cv; var ed = (db.praEdits || {})[r.id]; if (ed) Object.keys(ed).forEach(function (k) { r[k] = ed[k]; }); var d = (db.praDecisions || {})[r.id]; if (d) { r.status = PRA_OLD[d.status] || d.status; r.io = d.io; r.remarks = d.remarks || ''; } if (r.conv && r.status === 'Approved') r.status = 'For PR conversion'; var pp = (db.praPr || {})[r.id]; if (pp) { r.status = 'PR Created'; r.prNo = pp.no; r.prItem = pp.item; } return praSap(r); }); }
+  function prApprovals() { return clone(window.SAP.prApprovals).concat(clone(db.prApprovals || [])).map(function (r) { r.status = PRA_OLD[r.status] || r.status; var cv = (db.praConv || {})[r.id]; if (cv) r.conv = cv; var ed = (db.praEdits || {})[r.id]; if (ed) Object.keys(ed).forEach(function (k) { r[k] = ed[k]; }); var d = (db.praDecisions || {})[r.id]; if (d) { r.status = PRA_OLD[d.status] || d.status; r.io = d.io; r.remarks = d.remarks || ''; } if (r.conv && r.status === 'Approved') r.status = 'For PR conversion'; var pp = (db.praPr || {})[r.id]; if (pp) { r.status = 'PR Created'; r.prNo = pp.no; r.prItem = pp.item; } return praFinal(praSap(r)); }); }
   // Once a PR exists, SAP is the reference: the PR_Item tells whether it became a PO and whether the PO is delivered.
   function praSap(r) {
     if (!r.prNo || r.status !== 'PR Created') return r;
     var n = function (x) { return String(x).replace(/^0+/, ''); }, S = window.SAP;
     var pri = (S.purchaseRequests || []).filter(function (x) { return x.pr === r.prNo && n(x.item) === n(r.prItem); })[0];
+    if (pri && r.qty && pri.qty != null && Number(pri.qty) !== Number(r.qty)) {   // SAP is the reference: if the PR item qty differs from the request, follow SAP (and the amount follows the qty)
+      var unit = r.price != null ? r.price : r.amount / r.qty;
+      r.qtySap = { from: r.qty, to: pri.qty, oldAmt: r.amount }; r.price = unit; r.qty = pri.qty; r.amount = unit * pri.qty;
+    }
     if (!pri || !pri.po) return r;
     var pos = (S.purchaseOrders || []).filter(function (x) { return x.po === pri.po && x.pr === r.prNo; }), poi = pos.filter(function (x) { return n(x.item) === n(r.prItem); })[0] || pos[0];
     r.poNo = pri.po; r.poItem = poi ? n(poi.item) : n(r.prItem); r.status = 'Converted to PO';
@@ -372,6 +376,19 @@ window.Data = (function () {
     }
     return r;
   }
+  // 'Deleted' comes from SAP (deletion indicator on the PR item). 'Tagged for deletion' is set in MMS until SAP catches up. Neither counts against the IO budget.
+  var PRA_TAGGABLE = ['Approved', 'For PR conversion', 'PR Created'];
+  function praFinal(r) {
+    var n = function (x) { return String(x).replace(/^0+/, ''); };
+    if (r.prNo) {
+      var pri = (window.SAP.purchaseRequests || []).filter(function (x) { return x.pr === r.prNo && n(x.item) === n(r.prItem); })[0];
+      if (pri && pri.deleted) { r.status = 'Deleted'; return r; }
+    }
+    var tg = (db.praTag || {})[r.id];
+    if (tg && PRA_TAGGABLE.indexOf(r.status) >= 0) { r.tag = tg; r.status = 'Tagged for deletion'; }
+    return r;
+  }
+  function tagPrDeletion(id) { var r = praOne(id); if (!r || PRA_TAGGABLE.indexOf(r.status) < 0) return false; db.praTag = db.praTag || {}; db.praTag[id] = { by: account().name, when: now(), from: r.status, amount: r.amount, io: r.io || '' }; logPra(id, 'Tagged for deletion', 'PHP ' + r.amount.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' released to IO ' + (r.io || '—'), 'tag'); return true; }
   // The lifecycle is strict: a request can only move to the next allowed status, so no step is skipped.
   var PRA_NEXT = { 'Pending approval': ['Approved', 'Returned to requestor'], 'Approved': ['Approved', 'Pending approval'], 'Returned to requestor': ['Pending approval'] };
   function praOne(id) { return prApprovals().filter(function (x) { return x.id === id; })[0]; }
@@ -384,12 +401,17 @@ window.Data = (function () {
     var ev = [], d = (db.praDecisions || {})[r.id], cv = (db.praConv || {})[r.id], pp = (db.praPr || {})[r.id];
     if (d) ev.push({ l: d.status === 'Approved' ? 'Approved' : d.status === 'Pending approval' ? 'Approval cancelled' : 'Returned to requestor', who: d.by, when: d.when, note: d.status === 'Approved' ? (d.io ? 'IO ' + d.io : '') : d.remarks ? 'Remarks: ' + d.remarks : '' });
     else if (r.status !== 'Pending approval') ev.push({ l: r.status === 'Returned to requestor' ? 'Returned to requestor' : 'Approved', note: r.status === 'Returned to requestor' ? (r.remarks ? 'Remarks: ' + r.remarks : '') : r.io ? 'IO ' + r.io : '' });
-    if (r.qtyChange) ev.push({ l: 'Qty changed', who: r.qtyChange.by, when: r.qtyChange.when, note: r.qtyChange.from + ' → ' + r.qtyChange.to });
+    var lg = (db.praLog || {})[r.id] || [];
+    if (r.qtyChange && !lg.some(function (x) { return x.kind === 'qty'; })) ev.push({ l: 'Qty changed', who: r.qtyChange.by, when: r.qtyChange.when, note: r.qtyChange.from + ' → ' + r.qtyChange.to });
+    lg.filter(function (x) { return x.kind !== 'tag'; }).forEach(function (x) { ev.push(x); });
     if (cv) ev.push({ l: 'PR conversion requested', who: cv.by, when: cv.when, note: 'Reservation ' + cv.res + ' · Item ' + cv.items });
     if (pp) ev.push({ l: 'PR ' + pp.no + ' created', who: pp.by, when: pp.when, note: 'Item ' + pp.item });
     else if (r.prNo) ev.push({ l: 'PR ' + r.prNo + ' created', note: 'Item ' + String(r.prItem).replace(/^0+/, '') });
+    if (r.qtySap) ev.push({ l: 'Qty updated from SAP', note: r.qtySap.from + ' → ' + r.qtySap.to + ' · Total PHP ' + r.qtySap.oldAmt.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' → ' + r.amount.toLocaleString('en-US', { minimumFractionDigits: 2 }) });
     if (r.poNo) ev.push({ l: 'Converted to PO', note: 'PO ' + r.poNo + ' · Item ' + r.poItem + ' (from SAP)' + (r.reqPrice != null && r.reqPrice !== r.price ? ' · Unit price ' + r.reqPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' → ' + r.price.toLocaleString('en-US', { minimumFractionDigits: 2 }) : '') });
     if (r.status === 'Delivered') ev.push({ l: 'Delivered', note: 'Received ' + r.rec + ' of ' + r.poQty + ' (from SAP)' });
+    lg.filter(function (x) { return x.kind === 'tag'; }).forEach(function (x) { ev.push(x); });
+    if (r.status === 'Deleted') ev.push({ l: 'Deleted', note: 'Marked as deleted in SAP' });
     return ev;
   }
   function convertToPr(id, no, item) { var r = praOne(id); if (!r || !(r.status === 'For PR conversion' || (r.status === 'Approved' && !r.mat))) return false; db.praPr = db.praPr || {}; db.praPr[id] = { no: no, item: item, by: account().name, when: now() }; save(); return true; }
@@ -397,7 +419,12 @@ window.Data = (function () {
     return !mat ? null : prApprovals().filter(function (x) { return x.mat === mat && ['Pending approval', 'Approved', 'For PR conversion', 'PR Created'].indexOf(x.status) >= 0; })[0] || null;
   }
   function editPrApproval(id, f) { db.praEdits = db.praEdits || {}; var o = db.praEdits[id] || {}; Object.keys(f).forEach(function (k) { o[k] = f[k]; }); db.praEdits[id] = o; save(); }
-  function setPraQty(id, qty, amount, from) { editPrApproval(id, { qty: qty, amount: amount, qtyChange: { from: from, to: qty, by: account().name, when: now() } }); }
+  function logPra(id, label, note, kind) { db.praLog = db.praLog || {}; (db.praLog[id] = db.praLog[id] || []).push({ l: label, note: note || '', kind: kind || '', who: account().name, when: now() }); save(); }
+  function setPraQty(id, qty, amount, from) {
+    var r = praOne(id), old = r ? r.amount : amount, io = r && r.io ? r.io : '', fmt = function (n) { return n.toLocaleString('en-US', { minimumFractionDigits: 2 }); };
+    editPrApproval(id, { qty: qty, amount: amount, qtyChange: { from: from, to: qty, by: account().name, when: now() } });
+    if (r && r.status !== 'Pending approval') logPra(id, 'Qty changed', from + ' → ' + qty + ' · Total PHP ' + fmt(old) + ' → ' + fmt(amount) + (io && amount < old ? ' · PHP ' + fmt(old - amount) + ' released to IO ' + io : io && amount > old ? ' · PHP ' + fmt(amount - old) + ' more committed to IO ' + io : ''), 'qty');
+  }
   function addPrApproval(r) {   // a supervisor's PR approval request; the Superintendent sets the IO when approving
     db.prApprovals = db.prApprovals || [];
     var n = window.SAP.prApprovals.length + db.prApprovals.length + 1;
@@ -542,7 +569,7 @@ window.Data = (function () {
     remarks: remarks, addRemark: addRemark, record: record, saveRecord: saveRecord,
     manpowerPositions: function () { return MP_POS.map(function (p) { return { pos: p[0] }; }); },
     manpowerStd: MP_STD, manpowerNormalHours: MP_NORMAL_HOURS,
-    bppmsTo: bppmsTo, setBppmsTo: setBppmsTo, emailSignoff: emailSignoff, manpowerNotices: manpowerNotices, emailOf: emailOf, ccFor: ccFor, reload: reload, approvalAlerts: approvalAlerts, markAlertSeen: markAlertSeen, planningAlerts: planningAlerts, markPlanningSeen: markPlanningSeen, inchargeNotices: inchargeNotices, markInchargeSeen: markInchargeSeen, prApprovals: prApprovals, addPrApproval: addPrApproval, editPrApproval: editPrApproval, setPraQty: setPraQty, convertToPr: convertToPr, praTimeline: praTimeline, praDupe: praDupe, praSeen: praSeen, markPraSeen: markPraSeen, prItemExists: prItemExists, requestPrConversion: requestPrConversion, decidePrApproval: decidePrApproval, markNoticesSeen: markNoticesSeen, markNoticeSeen: markNoticeSeen, setEmailDraft: setEmailDraft, setEmailSignoff: setEmailSignoff, decideManpower: decideManpower, updateManpower: updateManpower, sendToBppms: sendToBppms, budgetOf: budgetOf, requestSections: requestSections, addBudget: addBudget, budgetLog: budgetLog, people: people, manpowerFor: manpowerFor, budgetKey: budgetKey, budgetGroups: budgetGroups, budgetLabel: budgetLabel, budgetSet: budgetSet, setBudget: setBudget, committed: committed, budgetYears: budgetYears,
+    bppmsTo: bppmsTo, setBppmsTo: setBppmsTo, emailSignoff: emailSignoff, manpowerNotices: manpowerNotices, emailOf: emailOf, ccFor: ccFor, reload: reload, approvalAlerts: approvalAlerts, markAlertSeen: markAlertSeen, planningAlerts: planningAlerts, markPlanningSeen: markPlanningSeen, inchargeNotices: inchargeNotices, markInchargeSeen: markInchargeSeen, prApprovals: prApprovals, addPrApproval: addPrApproval, editPrApproval: editPrApproval, setPraQty: setPraQty, convertToPr: convertToPr, praTimeline: praTimeline, praDupe: praDupe, praSeen: praSeen, markPraSeen: markPraSeen, prItemExists: prItemExists, requestPrConversion: requestPrConversion, tagPrDeletion: tagPrDeletion, logPra: logPra, decidePrApproval: decidePrApproval, markNoticesSeen: markNoticesSeen, markNoticeSeen: markNoticeSeen, setEmailDraft: setEmailDraft, setEmailSignoff: setEmailSignoff, decideManpower: decideManpower, updateManpower: updateManpower, sendToBppms: sendToBppms, budgetOf: budgetOf, requestSections: requestSections, addBudget: addBudget, budgetLog: budgetLog, people: people, manpowerFor: manpowerFor, budgetKey: budgetKey, budgetGroups: budgetGroups, budgetLabel: budgetLabel, budgetSet: budgetSet, setBudget: setBudget, committed: committed, budgetYears: budgetYears,
     calcManpower: calcManpower, classifyTime: classifyTime, manpowerRequests: manpowerRequests, submitManpower: submitManpower, mpDays: mpDays, holidayOf: holiday, mpIsNight: isNightStart,
     simulateSap: simulateSap, reset: reset, rules: rules
   };

@@ -82,7 +82,8 @@ window.SAP = {
    ============================================================================ */
 window.SAP.sections = ['MECH-BLR', 'MECH-STG', 'MECH-CHP', 'ELEC', 'C&I'];
 
-/* Purchase requisition ITEMS (one row per PR item). po = purchase order number if one exists. */
+/* Purchase requisition ITEMS (one row per PR item). po = purchase order number if one exists.
+   deleted: true = the item has a deletion indicator in SAP (EBAN-LOEKZ). The linked request then shows the status "Deleted" and its budget is released. */
 window.SAP.purchaseRequests = [
   { date: '2026-10-14', pr: '1100045821', item: '00010', po: '', mat: '', text: 'Gauge isolation needle valve, 1/2"', longText: 'Isolation needle valve for the BFP B suction pressure gauge replacement.\n\n[SAMPLE LONG TEXT - replace with the SAP item text]', price: 3850, qty: 1, uom: 'PC', sec: 'MECH-BLR', deliv: '' },
   { date: '2026-10-13', pr: '1100045807', item: '00010', po: '5700001276', mat: '20341872', text: 'Bed ash cooler drive chain', price: 68500, qty: 1, uom: 'SET', sec: 'MECH-BLR', deliv: '2026-10-28' },
