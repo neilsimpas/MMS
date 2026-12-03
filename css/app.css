@@ -90,6 +90,21 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 .toast{position:fixed;right:20px;bottom:20px;background:#16191D;color:#fff;padding:12px 16px;border-radius:10px;z-index:60}
 @media (max-width:900px){.side{position:static;width:100%;height:auto}.shell{flex-direction:column}.main{padding:18px}.bellwrap{top:18px;right:18px}}
 
+/* UI polish and accessibility */
+.skip{position:absolute;left:8px;top:-60px;z-index:100;height:40px;padding:0 16px;border-radius:8px;border:2px solid var(--blue);background:#fff;font-weight:600}
+.skip:focus{top:8px}
+main:focus,h1:focus{outline:none}
+[aria-invalid="true"]{border-color:#B91C1C!important;box-shadow:0 0 0 1px #B91C1C}
+td,th{font-variant-numeric:tabular-nums}
+.btn:hover:not(:disabled){background:#F3F4F1}
+.btn.primary:hover:not(:disabled){background:#9A3412;border-color:#9A3412}
+.btn:active:not(:disabled){transform:translateY(1px)}
+tr[data-act]{cursor:pointer}
+tr[data-act]:hover td{background:#F7F8F5}
+tr[data-act]:focus-visible td{background:#F0F4FF}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{.side,.bellwrap,.toast,.skip{display:none!important}.main{padding:0}}
+
 /* Manpower request */
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--field);border-radius:8px;overflow:hidden;background:#fff}
 .stepper button{width:40px;height:40px;border:0;background:#F7F8F5;font-size:18px;font-weight:600;color:var(--text)}

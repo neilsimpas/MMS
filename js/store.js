@@ -377,7 +377,7 @@ window.Data = (function () {
     return r;
   }
   // 'Deleted' comes from SAP (deletion indicator on the PR item). 'Tagged for deletion' is set in MMS until SAP catches up. Neither counts against the IO budget.
-  var PRA_TAGGABLE = ['Approved', 'For PR conversion', 'PR Created'];
+  var PRA_TAGGABLE = ['PR Created'];
   function praFinal(r) {
     var n = function (x) { return String(x).replace(/^0+/, ''); };
     if (r.prNo) {
@@ -403,18 +403,24 @@ window.Data = (function () {
     else if (r.status !== 'Pending approval') ev.push({ l: r.status === 'Returned to requestor' ? 'Returned to requestor' : 'Approved', note: r.status === 'Returned to requestor' ? (r.remarks ? 'Remarks: ' + r.remarks : '') : r.io ? 'IO ' + r.io : '' });
     var lg = (db.praLog || {})[r.id] || [];
     if (r.qtyChange && !lg.some(function (x) { return x.kind === 'qty'; })) ev.push({ l: 'Qty changed', who: r.qtyChange.by, when: r.qtyChange.when, note: r.qtyChange.from + ' → ' + r.qtyChange.to });
-    lg.filter(function (x) { return x.kind !== 'tag'; }).forEach(function (x) { ev.push(x); });
+    lg.filter(function (x) { return x.kind !== 'tag' && x.kind !== 'pr'; }).forEach(function (x) { ev.push(x); });
     if (cv) ev.push({ l: 'PR conversion requested', who: cv.by, when: cv.when, note: 'Reservation ' + cv.res + ' · Item ' + cv.items });
     if (pp) ev.push({ l: 'PR ' + pp.no + ' created', who: pp.by, when: pp.when, note: 'Item ' + pp.item });
     else if (r.prNo) ev.push({ l: 'PR ' + r.prNo + ' created', note: 'Item ' + String(r.prItem).replace(/^0+/, '') });
     if (r.qtySap) ev.push({ l: 'Qty updated from SAP', note: r.qtySap.from + ' → ' + r.qtySap.to + ' · Total PHP ' + r.qtySap.oldAmt.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' → ' + r.amount.toLocaleString('en-US', { minimumFractionDigits: 2 }) });
     if (r.poNo) ev.push({ l: 'Converted to PO', note: 'PO ' + r.poNo + ' · Item ' + r.poItem + ' (from SAP)' + (r.reqPrice != null && r.reqPrice !== r.price ? ' · Unit price ' + r.reqPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' → ' + r.price.toLocaleString('en-US', { minimumFractionDigits: 2 }) : '') });
     if (r.status === 'Delivered') ev.push({ l: 'Delivered', note: 'Received ' + r.rec + ' of ' + r.poQty + ' (from SAP)' });
-    lg.filter(function (x) { return x.kind === 'tag'; }).forEach(function (x) { ev.push(x); });
+    lg.filter(function (x) { return x.kind === 'tag' || x.kind === 'pr'; }).forEach(function (x) { ev.push(x); });
     if (r.status === 'Deleted') ev.push({ l: 'Deleted', note: 'Marked as deleted in SAP' });
     return ev;
   }
   function convertToPr(id, no, item) { var r = praOne(id); if (!r || !(r.status === 'For PR conversion' || (r.status === 'Approved' && !r.mat))) return false; db.praPr = db.praPr || {}; db.praPr[id] = { no: no, item: item, by: account().name, when: now() }; save(); return true; }
+  function changePr(id, no, item) {   // correct the PR number / item of a request that already has a PR (qty always follows SAP)
+    var r = praOne(id); if (!r || ['PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) < 0) return false;
+    var fmt = function (n, i) { return n + '_' + String(i).replace(/^0+/, ''); }, was = fmt(r.prNo, r.prItem);
+    db.praPr = db.praPr || {}; db.praPr[id] = { no: no, item: item, by: account().name, when: now() };
+    logPra(id, 'PR_Item changed', was + ' → ' + fmt(no, item), 'pr'); return true;
+  }
   function praDupe(mat) {   // an active request for the same stock material (not returned, not finished)
     return !mat ? null : prApprovals().filter(function (x) { return x.mat === mat && ['Pending approval', 'Approved', 'For PR conversion', 'PR Created'].indexOf(x.status) >= 0; })[0] || null;
   }
@@ -569,7 +575,7 @@ window.Data = (function () {
     remarks: remarks, addRemark: addRemark, record: record, saveRecord: saveRecord,
     manpowerPositions: function () { return MP_POS.map(function (p) { return { pos: p[0] }; }); },
     manpowerStd: MP_STD, manpowerNormalHours: MP_NORMAL_HOURS,
-    bppmsTo: bppmsTo, setBppmsTo: setBppmsTo, emailSignoff: emailSignoff, manpowerNotices: manpowerNotices, emailOf: emailOf, ccFor: ccFor, reload: reload, approvalAlerts: approvalAlerts, markAlertSeen: markAlertSeen, planningAlerts: planningAlerts, markPlanningSeen: markPlanningSeen, inchargeNotices: inchargeNotices, markInchargeSeen: markInchargeSeen, prApprovals: prApprovals, addPrApproval: addPrApproval, editPrApproval: editPrApproval, setPraQty: setPraQty, convertToPr: convertToPr, praTimeline: praTimeline, praDupe: praDupe, praSeen: praSeen, markPraSeen: markPraSeen, prItemExists: prItemExists, requestPrConversion: requestPrConversion, tagPrDeletion: tagPrDeletion, logPra: logPra, decidePrApproval: decidePrApproval, markNoticesSeen: markNoticesSeen, markNoticeSeen: markNoticeSeen, setEmailDraft: setEmailDraft, setEmailSignoff: setEmailSignoff, decideManpower: decideManpower, updateManpower: updateManpower, sendToBppms: sendToBppms, budgetOf: budgetOf, requestSections: requestSections, addBudget: addBudget, budgetLog: budgetLog, people: people, manpowerFor: manpowerFor, budgetKey: budgetKey, budgetGroups: budgetGroups, budgetLabel: budgetLabel, budgetSet: budgetSet, setBudget: setBudget, committed: committed, budgetYears: budgetYears,
+    bppmsTo: bppmsTo, setBppmsTo: setBppmsTo, emailSignoff: emailSignoff, manpowerNotices: manpowerNotices, emailOf: emailOf, ccFor: ccFor, reload: reload, approvalAlerts: approvalAlerts, markAlertSeen: markAlertSeen, planningAlerts: planningAlerts, markPlanningSeen: markPlanningSeen, inchargeNotices: inchargeNotices, markInchargeSeen: markInchargeSeen, prApprovals: prApprovals, addPrApproval: addPrApproval, editPrApproval: editPrApproval, setPraQty: setPraQty, convertToPr: convertToPr, praTimeline: praTimeline, praDupe: praDupe, praSeen: praSeen, markPraSeen: markPraSeen, prItemExists: prItemExists, requestPrConversion: requestPrConversion, tagPrDeletion: tagPrDeletion, changePr: changePr, logPra: logPra, decidePrApproval: decidePrApproval, markNoticesSeen: markNoticesSeen, markNoticeSeen: markNoticeSeen, setEmailDraft: setEmailDraft, setEmailSignoff: setEmailSignoff, decideManpower: decideManpower, updateManpower: updateManpower, sendToBppms: sendToBppms, budgetOf: budgetOf, requestSections: requestSections, addBudget: addBudget, budgetLog: budgetLog, people: people, manpowerFor: manpowerFor, budgetKey: budgetKey, budgetGroups: budgetGroups, budgetLabel: budgetLabel, budgetSet: budgetSet, setBudget: setBudget, committed: committed, budgetYears: budgetYears,
     calcManpower: calcManpower, classifyTime: classifyTime, manpowerRequests: manpowerRequests, submitManpower: submitManpower, mpDays: mpDays, holidayOf: holiday, mpIsNight: isNightStart,
     simulateSap: simulateSap, reset: reset, rules: rules
   };

@@ -109,11 +109,11 @@
       : role === 'supervisor' ? supNav + purchasing + head('Requests') + mpLink
       : role === 'superintendent' ? supNav + purchasing + (D.account().level === 'manager' ? '' : head('Requests') + apLink)
       : '<a href="#/jobs" class="' + (active === 'jobs' ? 'on' : '') + '">My Jobs' + (D.inchargeNotices().length ? '<span class="badge">' + D.inchargeNotices().length + '</span>' : '') + '</a>';
-    return '<div class="shell"><nav class="side" aria-label="Main menu"><div class="brand"><div class="logo">MPC</div><div><b>MMS</b><span>Maintenance Management System</span></div></div>' +
+    return '<button type="button" class="skip" data-act="skip-main">Skip to main content</button><div class="shell"><nav class="side" aria-label="Main menu"><div class="brand"><div class="logo">MPC</div><div><b>MMS</b><span>Maintenance Management System</span></div></div>' +
       '<div class="nav">' + nav + '</div><div class="grow"></div>' +
       '<div class="who"><label for="role">Viewing as</label><select id="role" data-account>' + (function () { var cur = D.account().name, view = [['Rito M. Valledor', 'Technician'], ['Ronnel A. Flores', 'Supervisor'], ['Carolino M. Luna', 'Superintendent'], ['Romel M. Arnaldo', 'Manager'], ['Edgardo M. Gurrea Jr.', 'Logistics']]; return view.map(function (v) { return '<option value="' + esc(v[0]) + '"' + (v[0] === cur ? ' selected' : '') + '>' + esc(v[0]) + ' - ' + v[1] + '</option>'; }).join(''); })() + '</select>' +
       '<button type="button" data-act="reset">Reset demo data</button><span style="color:#9AA3AF;line-height:1.4">Prototype. SAP data is sample data. Entries made here are saved in this browser only.</span></div></nav>' +
-      '<main class="main">' + bellHtml() + content + '</main></div>' + (ui.modal ? modalHtml() : '') + (ui.prf.open ? prFormHtml() : '') + (ui.pra.rev ? prReviewHtml() : '') + (ui.toast ? '<div class="toast" aria-hidden="true">' + esc(ui.toast) + '</div>' : '');
+      '<main class="main" id="main-content" tabindex="-1">' + bellHtml() + content + '</main></div>' + (ui.modal ? modalHtml() : '') + (ui.prf.open ? prFormHtml() : '') + (ui.pra.rev ? prReviewHtml() : '') + (ui.toast ? '<div class="toast" aria-hidden="true">' + esc(ui.toast) + '</div>' : '');
   }
   function backLink(href, text) { return '<a class="back" href="' + href + '">← ' + esc(text) + '</a>'; }
 
@@ -482,16 +482,17 @@
   }
 
   var PRF_UOM = ['Piece', 'Set', 'Lot', 'Meter', 'Liter', 'Kilogram', 'Box', 'Can', 'Roll'];
-  function prfFresh() { return { open: true, sec: '', type: 'Stock', matq: '', mat: '', short: '', qty: '', uom: '', long: '', unit: '', cur: 'PHP', err: '' }; }
+  function prfFresh() { return { open: true, sec: '', type: 'Stock', asset: '', matq: '', mat: '', short: '', qty: '', uom: '', long: '', unit: '', cur: 'PHP', err: '' }; }
   function prfMat() { var f = ui.prf; return f.mat ? D.materials().filter(function (x) { return x.mat === f.mat; })[0] || null : null; }
   function prfTotal() { var f = ui.prf, m = prfMat(), q = parseFloat(f.qty) || 0, u = f.type === 'Stock' ? (m && m.price) || 0 : parseFloat(f.unit) || 0; return q * u; }
   function prFormHtml() {
-    var f = ui.prf, stock = f.type === 'Stock', m = prfMat(), mats = D.materials();
+    var f = ui.prf, stock = f.type === 'Stock', m = prfMat(), mats = D.materials(), dupOn = !!(f.dup && stock && m && f.dup.mat === m.mat);
     var fld = function (label, req, inner, right) { return '<div class="field"><label' + (right ? ' class="row between"' : '') + '>' + label + (req ? ' <span class="req">*</span>' : '') + (right || '') + '</label>' + inner + '</div>'; };
     var ro = function (v, ph) { return '<input type="text" value="' + esc(v) + '" placeholder="' + esc(ph || '') + '" readonly tabindex="-1" style="background:#F3F4F6">'; };
     var opt = function (list, cur, ph) { return '<option value=""' + (cur ? '' : ' selected') + '>' + ph + '</option>' + list.map(function (x) { return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
     var short = stock ? (m ? m.text.slice(0, 40) : '') : f.short;
-    var body = fld('Material Type', true, '<select data-prf="type">' + opt(['Stock', 'Non-stock'], f.type, 'Select type') + '</select>');
+    var body = fld('Material Type', true, '<select data-prf="type">' + opt(['Stock', 'Non-stock', 'Asset'], f.type, 'Select type') + '</select>');
+    if (f.type === 'Asset') body += fld('Asset Number', true, '<input type="text" inputmode="numeric" maxlength="12" data-prf="asset" value="' + esc(f.asset) + '" autocomplete="off">');
     if (stock) body += fld('Material Number', true, '<input type="text" list="prf-mats" data-prf="matq" value="' + esc(f.matq) + '" autocomplete="off"><datalist id="prf-mats">' + mats.map(function (x) { return '<option value="' + esc(x.mat + ' - ' + x.text) + '"></option>'; }).join('') + '</datalist>');
     body += fld('Short Description', true, stock ? ro(short) : '<input type="text" data-prf="short" maxlength="40" value="' + esc(f.short) + '">', '<span class="small muted" id="prf-cnt">' + short.length + '/40</span>');
     body += '<div class="g2">' + fld('Qty', true, '<input type="number" min="0" step="any" data-prf="qty" value="' + esc(f.qty) + '">') + fld('UOM', true, stock ? ro(m ? m.uom : '', 'Auto') : '<select data-prf="uom">' + opt(PRF_UOM, f.uom, 'Select UOM') + '</select>') + '</div>';
@@ -501,8 +502,8 @@
     body += fld('Total Price', false, '<input type="text" id="prf-total" value="' + (prfTotal() ? amt(prfTotal()) : '') + '" placeholder="0.00" readonly tabindex="-1" style="background:#F3F4F6">');
     return '<div class="overlay" data-overlay style="align-items:center"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="prf-title" style="max-width:520px;gap:0;padding:0;overflow:hidden">' +
       '<div class="row between" style="padding:20px 24px;border-bottom:1px solid var(--line)"><div><h2 id="prf-title" style="font-size:19px">New Purchase Approval</h2></div><button type="button" class="btn" style="border:none;font-size:22px;width:44px;padding:0" aria-label="Close" data-act="prf-close">×</button></div>' +
-      '<div style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;flex:1">' + body + (f.err ? '<div class="err" role="alert">' + esc(f.err) + '</div>' : '') + '</div>' +
-      '<div class="row" style="padding:16px 24px;border-top:1px solid var(--line)"><button type="button" class="btn primary" data-act="prf-submit">Submit request</button><button type="button" class="btn" data-act="prf-clear">Clear</button></div></div></div>';
+      '<div style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;flex:1">' + body + (f.err ? '<div class="err" role="alert">' + esc(f.err) + '</div>' : '') + (dupOn ? '<div role="alert" style="background:#FEF3C7;color:#78350F;border:1px solid #FCD34D;border-radius:8px;padding:10px 12px;font-weight:600">An active request for this material already exists: ' + esc(f.dup.id) + ' (' + esc(f.dup.st) + ').</div>' : '') + '</div>' +
+      '<div class="row" style="padding:16px 24px;border-top:1px solid var(--line)">' + (dupOn ? '<button type="button" class="btn primary" data-act="prf-dup-no">Go back</button><button type="button" class="btn" data-act="prf-continue">Submit anyway</button>' : '<button type="button" class="btn primary" data-act="prf-submit">Submit request</button><button type="button" class="btn" data-act="prf-clear">Clear</button>') + '</div></div></div>';
   }
   function prfSubmit() {
     var f = ui.prf, stock = f.type === 'Stock', m = prfMat(), qty = parseFloat(f.qty), r;
@@ -510,16 +511,18 @@
     if (stock) {
       if (!m) return 'Pick a material number from the list.';
       if (!(qty > 0)) return 'Enter the quantity.';
-      var dup = D.praDupe(m.mat); if (dup) return 'A request for this material already exists: ' + dup.id + ' (' + dup.status + ').';
+      var dup = D.praDupe(m.mat); if (dup && f.dupOk !== m.mat) { f.dup = { id: dup.id, st: dup.status, mat: m.mat }; return 'DUP'; }
       r = { sec: f.sec, type: 'Stock', mat: m.mat, text: m.text.slice(0, 40), long: m.text, qty: qty, uom: m.uom, price: m.price, cur: 'PHP', amount: (m.price || 0) * qty };
     } else {
-      var unit = parseFloat(f.unit);
+      var unit = parseFloat(f.unit), an = String(f.asset || '').trim();
+      if (f.type === 'Asset') { if (!an) return 'Enter the asset number.'; if (!/^\d{1,12}$/.test(an)) return 'The asset number must be numbers only (up to 12 digits).'; }
+      else if (f.type !== 'Non-stock') return 'Select the material type.';
       if (!f.short.trim()) return 'Enter the short description.';
       if (!(qty > 0)) return 'Enter the quantity.';
       if (!f.uom) return 'Select the UOM.';
       if (!f.long.trim()) return 'Enter the long description.';
       if (!(unit > 0)) return 'Enter the unit price.';
-      r = { sec: f.sec, type: 'Non-stock', mat: '', text: f.short.trim(), long: f.long.trim(), qty: qty, uom: f.uom, price: unit, cur: f.cur || 'PHP', amount: unit * qty };
+      r = { sec: f.sec, type: f.type, asset: f.type === 'Asset' ? an : '', mat: '', text: f.short.trim(), long: f.long.trim(), qty: qty, uom: f.uom, price: unit, cur: f.cur || 'PHP', amount: unit * qty };
     }
     D.addPrApproval(r); ui.prf = { open: false }; say(r.id + ' submitted.'); return '';
   }
@@ -534,7 +537,7 @@
   function isApprover() { return D.account().level === 'superintendent'; }
   function approverMenu(r) {   // superintendent actions on an approved item (each is grayed out when it no longer applies)
     var ok = r.status === 'Approved';
-    return [['pra-m-tqty', ICO.pen, 'Change qty', !(ok && r.qty)], ['pra-m-tio', ICO.pen, 'Transfer IO', !ok], ['pra-m-tdel', ICO.undo, 'Tag for deletion', ['Approved', 'For PR conversion', 'PR Created'].indexOf(r.status) < 0]];
+    return [['pra-m-tqty', ICO.pen, 'Change qty', !(ok && r.qty)], ['pra-m-tio', ICO.pen, 'Transfer IO', !ok], ['pra-m-tdel', ICO.undo, 'Tag for deletion', r.status !== 'PR Created']];
   }
   function ioList() { var me = D.account(); return window.SAP.ios.filter(function (x) { return me.scopeAll || me.group === x.group; }); }
   function ioLeft(x) { return x.budget - D.prApprovals().filter(function (r) { return r.io === x.io && ['Approved', 'For PR conversion', 'PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0; }).reduce(function (s, r) { return s + r.amount; }, 0); }
@@ -559,7 +562,11 @@
       }
     } else if (!isApprover()) {
       var rem = r.status === 'Returned to requestor' && r.remarks ? row('Remarks', esc(r.remarks)) : '';
-      if (ui.pra.edit && ['Pending approval', 'Approved', 'Returned to requestor'].indexOf(r.status) >= 0) {
+      if (ui.pra.epr && ['PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0) {
+        hideDl = true;
+        mid = '<div class="field"><label for="pr-no">PR number <span class="req">*</span></label><input type="text" id="pr-no" data-pra="pf.no" value="' + esc(ui.pra.pf.no) + '"></div><div class="field"><label for="pr-item">Item number <span class="req">*</span></label><input type="text" id="pr-item" data-pra="pf.item" value="' + esc(ui.pra.pf.item) + '"></div><div class="field"><label>Qty</label><input type="text" value="' + esc((r.qty || '') + ' ' + (r.uom || '')) + '" readonly tabindex="-1" style="background:#F3F4F6"><div class="small muted">Qty follows SAP and cannot be edited.</div></div>';
+        btns = bt(' primary', 'pra-epr-save', 'Save') + bt('', 'pra-close', 'Cancel');
+      } else if (ui.pra.edit && ['Pending approval', 'Approved', 'Returned to requestor'].indexOf(r.status) >= 0) {
         var locked = r.status === 'Approved', ef = ui.pra.ef, fl = function (label, inner) { return '<div class="field"><label>' + label + '</label>' + inner + '</div>'; };
         var rd = function (v) { return '<input type="text" value="' + esc(v) + '" readonly tabindex="-1" style="background:#F3F4F6">'; };
         hideDl = true;
@@ -589,12 +596,13 @@
         if (r.status === 'Approved' && stockR && !r.conv) btns = bt(' primary', 'pra-conv', 'Request for PR conversion');
         else if (r.status === 'Approved' && !stockR) btns = bt(' primary', 'pra-cp', 'Create PR') + bt('', 'pra-edit', 'Edit');
         else if (['Pending approval', 'Returned to requestor'].indexOf(r.status) >= 0) btns = bt(' primary', 'pra-edit', 'Edit');
+        else if (['PR Created', 'Converted to PO', 'Delivered'].indexOf(r.status) >= 0) btns = bt(' primary', 'pra-epr', 'Edit');
       }
     } else if (ui.pra.tx === 'io' && r.status === 'Approved') {
       hideDl = true; mid = ioSel + bal(); btns = bt(' primary', 'pra-save', 'Transfer') + bt('', 'pra-close', 'Cancel');
     } else if (ui.pra.tx === 'qty' && r.status === 'Approved' && r.qty) {
       hideDl = true; mid = '<div class="field"><label for="pra-qty">New qty <span class="req">*</span></label><input type="number" id="pra-qty" min="0" step="any" data-pra="aq" value="' + esc(ui.pra.aq) + '"><div class="small muted" id="pra-nt">New total: PHP ' + amt(newAmt(r)) + '</div></div>'; btns = bt(' primary', 'pra-qty-save', 'Save') + bt('', 'pra-close', 'Cancel');
-    } else if (ui.pra.tx === 'del' && ['Approved', 'For PR conversion', 'PR Created'].indexOf(r.status) >= 0) {
+    } else if (ui.pra.tx === 'del' && r.status === 'PR Created') {
       hideDl = true; mid = '<div>Tagging ' + esc(r.id) + ' for deletion releases PHP ' + amt(r.amount) + ' back to IO ' + esc(r.io || '') + '. Once the PR item is deleted in SAP, the status changes to Deleted.</div>'; btns = bt(' primary', 'pra-tag', 'Tag for deletion') + bt('', 'pra-close', 'Cancel');
     } else if (r.status === 'Pending approval') {
       if (ui.pra.ret) { hideDl = true; mid = '<div class="field"><label for="pra-rem">Remarks <span class="req">*</span></label><textarea id="pra-rem" rows="3" data-pra="rem" placeholder="Tell the requestor what to fix">' + esc(ui.pra.rem || '') + '</textarea></div>'; btns = bt(' primary', 'pra-reject', 'Return to requestor') + bt('', 'pra-ret-no', 'Back'); }
@@ -612,14 +620,14 @@
       extra = (r.io ? row('IO', esc(r.io)) : '') + (r.status === 'Returned to requestor' && r.remarks ? row('Remarks', esc(r.remarks)) : '');
     }
     return '<div class="overlay" data-overlay style="align-items:center"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pra-title" style="max-width:520px;gap:0;padding:0;overflow:hidden">' +
-      '<div class="row between" style="padding:20px 24px 14px;align-items:flex-start"><div><h2 id="pra-title" style="font-size:19px">' + esc(r.text) + '</h2><div class="small muted" style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap">' + (r.mat ? '<span>Material # ' + esc(r.mat) + '</span><span>|</span>' : '') + '<span>' + esc(r.id) + '</span><span>|</span>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</div></div><button type="button" class="btn" style="border:none;font-size:22px;width:44px;padding:0" aria-label="Close" data-act="pra-close">×</button></div>' +
+      '<div class="row between" style="padding:20px 24px 14px;align-items:flex-start"><div><h2 id="pra-title" style="font-size:19px">' + esc(r.text) + '</h2><div class="small muted" style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap">' + (r.mat ? '<span>Material # ' + esc(r.mat) + '</span><span>|</span>' : r.asset ? '<span>Asset # ' + esc(r.asset) + '</span><span>|</span>' : '') + '<span>' + esc(r.id) + '</span><span>|</span>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</div></div><button type="button" class="btn" style="border:none;font-size:22px;width:44px;padding:0" aria-label="Close" data-act="pra-close">×</button></div>' +
       (hideDl ? '' : '<div role="tablist" style="display:flex;gap:20px;padding:0 24px;border-bottom:1px solid var(--line)">' + [['item', 'Item Details'], ['req', 'Request Details']].map(function (t) { var on = (ui.pra.tab || 'item') === t[0]; return '<button type="button" role="tab" aria-selected="' + on + '" data-act="pra-tab" data-t="' + t[0] + '" style="background:none;border:none;border-bottom:2px solid ' + (on ? '#3B5BDB' : 'transparent') + ';color:' + (on ? '#3B5BDB' : '#6B7280') + ';font-weight:600;font-size:14px;padding:10px 0;margin-bottom:-1px;cursor:pointer">' + t[1] + '</button>'; }).join('') + '</div>') +
       '<div style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;flex:1">' + (hideDl ? '' : (ui.pra.tab || 'item') === 'item' ? '<dl style="margin:0">' + row('Long description', esc(r.long || r.text)) + (r.poNo && r.reqPrice != null && r.reqPrice !== r.price ? row('Valuation price', 'PHP ' + amt(r.reqPrice)) : '') + row(r.poNo ? 'Unit Price (PO)' : 'Unit Price', 'PHP ' + amt(r.price != null ? r.price : r.qty ? r.amount / r.qty : r.amount)) + row('Qty', r.qty ? esc(r.qty + ' ' + (r.uom || '')) : '') + row('Total Price', 'PHP ' + amt(r.amount)) + (extra.indexOf('>IO</dt>') < 0 ? row('IO', esc(r.io || '—')) : '') + extra + '</dl>' : '<dl style="margin:0">' + row('Requested by', esc(r.by)) + row('Section', esc(r.sec || '')) + row('Date Requested', fmtFull(r.date)) + (r.conv ? row('Reservation_Item', esc(String(r.conv.items).split(/[,;\s]+/).filter(Boolean).map(function (i) { return r.conv.res + '_' + i; }).join(', '))) : '') + (r.prNo ? row('PR_Item', esc(r.prNo + '_' + String(r.prItem).replace(/^0+/, ''))) : '') + (r.poNo ? row('PO_Item', esc(r.poNo + '_' + r.poItem)) : '') + (r.poNo && r.poQty != null ? row('Received', esc(r.rec + ' of ' + r.poQty)) : '') + '</dl><div class="sep" style="gap:12px"><b>Progress</b><div style="margin-top:4px">' + praProgress(r) + '</div></div>') +
       mid + '<div class="err" id="pra-err" role="alert">' + esc(ui.pra.err || '') + '</div></div>' +
       (btns ? '<div class="row" style="padding:16px 24px;border-top:1px solid var(--line)">' + btns + '</div>' : '') + '</div></div>';
   }
   function eyeBtn(act, id, extra) { return '<button type="button" class="btn" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="Review" title="Review" style="height:36px;width:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;' + (extra || '') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button>'; }
-  function moreBtn(id) { return '<button type="button" class="btn" data-act="pra-more" data-id="' + esc(id) + '" aria-label="More actions" aria-haspopup="menu" title="More" style="height:30px;width:34px;padding:0;display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>'; }
+  function moreBtn(id) { return '<button type="button" class="btn" data-act="pra-more" data-id="' + esc(id) + '" aria-label="More actions" aria-haspopup="menu" title="More" style="height:36px;width:38px;padding:0;display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>'; }
   function praProgress(r) {
     var ev = [{ l: 'Submitted', who: r.by, when: r.date, sub: r.id }].concat(D.praTimeline(r)), cur = { 'Pending approval': 0, 'Returned to requestor': 0, 'Approved': 1, 'For PR conversion': 2, 'PR Created': 3, 'Converted to PO': 4, 'Delivered': 5 }[r.status] || (r.status === 'Deleted' || r.status === 'Tagged for deletion' ? 9 : 0);
     var fut = [['Approved', 1], ['PR conversion requested', 2], ['PR created', 3], ['Converted to PO', 4], ['Delivered', 5]].filter(function (s) { return s[1] > cur && (s[1] !== 2 || r.mat); });
@@ -661,7 +669,7 @@
     reqs.forEach(function (r) { r.ref = r.prNo ? r.prNo + '_' + String(r.prItem).replace(/^0+/, '') : ''; });   // PR_Item only, even after a PO exists
     var count = function (st) { return reqs.filter(function (r) { return r.status === st; }).length; };
     var sts = pa.st ? pa.st.split(',') : [], qq = pa.q.trim().toLowerCase();
-    var rows = reqs.filter(function (r) { return (!sts.length || sts.indexOf(r.status) >= 0) && (!qq || [r.id, r.mat, r.text, r.by, r.sec, r.io, r.status, r.ref].join(' ').toLowerCase().indexOf(qq) >= 0); });
+    var rows = reqs.filter(function (r) { return (!sts.length || sts.indexOf(r.status) >= 0) && (!qq || [r.id, r.mat, r.asset, r.text, r.by, r.sec, r.io, r.status, r.ref].join(' ').toLowerCase().indexOf(qq) >= 0); });
     rows.sort(function (a, b) {
       if (pa.sort) { var x = a[pa.sort], y = b[pa.sort], c = typeof x === 'number' || typeof y === 'number' ? (x || 0) - (y || 0) : String(x || '').localeCompare(String(y || ''), undefined, { numeric: true }); if (c) return c * pa.dir; }
       return b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
@@ -674,12 +682,12 @@
     var hasF = !!(pa.q.trim() || pa.st), clearBtn = hasF ? '<button type="button" class="btn" data-act="pa-clear" style="height:32px;padding:0 12px;font-size:13px">Clear filters</button>' : '';
     var sup = D.account().level === 'supervisor';
     var empty = !reqs.length ? 'No purchase requests yet.' + (sup ? ' Click <b>New request</b> to start.' : ' Requests from supervisors will appear here.') : 'No requests match your search or filters. ' + clearBtn;
-    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + '</td><td class="mono">' + (r.mat ? link('#/material/' + esc(r.mat), esc(r.mat)) : '') + '</td><td class="desc">' + esc(r.text) + '</td><td>' + esc(r.by || '') + '</td><td style="white-space:nowrap">' + esc(r.sec || '') + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td style="text-align:right">' + amt(r.amount) + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + esc(r.io || '') + '</td><td class="mono">' + prLink(r) + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
+    var body = rows.map(function (r) { return '<tr data-act="pra-review" data-id="' + esc(r.id) + '" tabindex="0" style="cursor:pointer"><td class="mono" style="font-weight:600">' + esc(r.id) + '</td><td class="mono">' + (r.mat ? link('#/material/' + esc(r.mat), esc(r.mat)) : r.asset ? esc(r.asset) + ' <span class="small muted">(Asset)</span>' : '') + '</td><td class="desc">' + esc(r.text) + '</td><td>' + esc(r.by || '') + '</td><td style="white-space:nowrap">' + esc(r.sec || '') + '</td><td style="text-align:right">' + (r.qty || '') + '</td><td style="text-align:right">' + amt(r.amount) + '</td><td>' + pill(r.status, PRA_STATUS[r.status] || GREY) + '</td><td class="mono">' + esc(r.io || '') + '</td><td class="mono">' + prLink(r) + '</td><td>' + moreBtn(r.id) + '</td></tr>'; }).join('');
     var pmr = ui.pmenu && reqs.filter(function (x) { return x.id === ui.pmenu.id; })[0], pmi = [];
     if (pmr) {
       if (D.account().level === 'supervisor') {
-        var pend = pmr.status === 'Pending approval';
-        pmi = [[pend ? 'pra-m-edit' : 'pra-review', ICO.pen, 'Edit', !pend]];
+        var pend = pmr.status === 'Pending approval', prEd = ['PR Created', 'Converted to PO', 'Delivered'].indexOf(pmr.status) >= 0;
+        pmi = [[pend ? 'pra-m-edit' : prEd ? 'pra-m-epr' : 'pra-review', ICO.pen, 'Edit', !pend && !prEd]];
         if (pmr.status === 'Approved' && pmr.mat && !pmr.conv) pmi.push(['pra-m-conv', ICO.doc, 'Request PR conversion']);
         else if (pmr.status === 'Approved' && !pmr.mat) pmi.push(['pra-m-cp', ICO.plus, 'Create PR']);
         pmi.push(['pra-review', ICO.eye, 'View details']);
@@ -692,7 +700,7 @@
     return shell('pra', '<div class="row between" style="align-items:flex-start"><div class="f"><span class="small muted">Purchasing</span><h1>Purchase Approval</h1></div>' + (D.account().level === 'supervisor' ? '<button type="button" class="btn primary" data-act="prf-open" style="height:40px">New request</button>' : '') + '</div>' +
       '<div class="cards">' + cards.map(function (c) { var on = pa.st === c[2]; return '<div class="stat" role="button" tabindex="0" data-act="pa-st" data-v="' + esc(c[2]) + '" aria-pressed="' + on + '" title="Click to filter" style="cursor:pointer' + (on ? ';outline:2px solid #3B5BDB' : '') + '"><span>' + esc(c[0]) + '</span><b>' + c[1] + '</b></div>'; }).join('') + '</div>' +
       '<div class="tablecard"><div class="filters" style="align-items:center;gap:12px">' + fbtn + (hasF ? clearBtn.replace('height:32px', 'height:40px') : '') + '<input id="q" type="search" aria-label="Search" placeholder="Search" value="' + esc(pa.q) + '" data-filter="pa.q" style="margin-left:auto;height:40px;min-width:240px;max-width:360px;flex:1 1 280px"></div>' +
-      '<div class="scroll"><table class="vmid" style="min-width:1150px"><thead><tr>' + th('PA#', 'id') + th('Material #', 'mat') + th('Description', 'text').replace('cursor:pointer', 'width:320px;cursor:pointer') + th('Requested by', 'by') + th('Section', 'sec') + th('Qty', 'qty', true) + th('Total Amount', 'amount', true) + th('Status', 'status') + th('IO', 'io') + th('PR', 'ref') + '<th></th></tr></thead><tbody>' + (body || '<tr><td colspan="11" class="empty">' + empty + '</td></tr>') + '</tbody></table></div>' +
+      '<div class="scroll"><table class="vmid" style="min-width:1150px"><thead><tr>' + th('PA#', 'id') + th('Material / Asset #', 'mat') + th('Description', 'text').replace('cursor:pointer', 'width:320px;cursor:pointer') + th('Requested by', 'by') + th('Section', 'sec') + th('Qty', 'qty', true) + th('Total Amount', 'amount', true) + th('Status', 'status') + th('IO', 'io') + th('PR', 'ref') + '<th></th></tr></thead><tbody>' + (body || '<tr><td colspan="11" class="empty">' + empty + '</td></tr>') + '</tbody></table></div>' +
       '<div class="small muted" style="padding:12px 18px;border-top:1px solid var(--line)">Showing ' + rows.length + ' of ' + reqs.length + ' requests</div></div>' + pm);
   }
   function viewIoItems(io) {
@@ -897,7 +905,7 @@
       '<div class="field" style="grid-column:1/-1"><label for="mp-act">Activity <span class="req">*</span></label><input type="text" id="mp-act" data-mp="activity" value="' + esc(m.activity) + '" placeholder="e.g. U1 ID fan A coupling replacement" style="width:100%"></div>' +
       '<div class="field"><label for="mp-wo">Work order number <span class="req">*</span></label><input type="text" id="mp-wo" class="mono" data-mp="wo" inputmode="numeric" maxlength="10" list="mp-wolist" aria-describedby="mp-wohint" value="' + esc(m.wo) + '" placeholder="10 digits">' +
       '<datalist id="mp-wolist">' + wos.map(function (w) { return '<option value="' + esc(w.wo) + '">' + esc(w.title) + '</option>'; }).join('') + '</datalist>' +
-      '<span class="hint" id="mp-wohint">' + (woHit ? esc(woHit.title) : (m.wo ? 'Not found in the SAP data.' : '')) + '</span></div></div>' +
+      '<span class="hint" id="mp-wohint" role="status">' + (woHit ? esc(woHit.title) : (m.wo ? 'Not found in the SAP data.' : '')) + '</span></div></div>' +
       '<div class="field"><label for="mp-scope">Scope of works <span class="req">*</span></label><textarea id="mp-scope" data-mp="scope" rows="4" placeholder="Describe the work to be done">' + esc(m.scope) + '</textarea></div>' +
       '<div class="field"><label for="mp-inch">MPC organic in-charge <span class="req">*</span></label>' + inchargeSelect('mp-inch', 'data-mp="incharge"', m.incharge, m.section) + '</div>' +
       '</section>' +
@@ -1182,7 +1190,49 @@
   }
 
   /* ---------- router + events ---------- */
-  function route() {
+  /* Form errors: tie each error message to the field it is about (aria-invalid + aria-describedby) and move focus to that field. */
+  var ERR_MAP = [
+    [/^PR \d+ is not found/i, '#pr-no'], [/PR number/i, '#pr-no'], [/item number|^Item .* not found|already linked/i, '#pr-item'], [/reservation/i, '#cv-res'],
+    [/select the io|budget of this io/i, '#pra-io'], [/remarks/i, '#pra-rem'], [/material number|pick a material/i, '[data-prf="matq"]'],
+    [/short description/i, '[data-prf="short"]'], [/long description/i, '[data-prf="long"]'], [/unit price/i, '[data-prf="unit"],[data-pra="ef.price"]'], [/asset number/i, '[data-prf="asset"]'],
+    [/UOM/, '[data-prf="uom"]'], [/quantity/i, '#pra-qty,[data-prf="qty"],[data-pra="ef.qty"]'], [/description/i, '[data-pra="ef.text"]'], [/material type/i, '[data-prf="type"]'],
+    [/Activity/, '#mp-act'], [/Work Order/i, '#mp-wo'], [/Scope of works/i, '#mp-scope'], [/in-charge/i, '#mp-pick'], [/end date cannot/i, '#mp-end'], [/start and end dates/i, '#mp-start'],
+    [/time start and time end cannot/i, '#mp-te'], [/time start and time end/i, '#mp-ts'], [/at least one position/i, '#mp-addpos']
+  ], lastErrKey = '';
+  function markErrors() {
+    [].forEach.call(document.querySelectorAll('[data-errid]'), function (f) { var pv = f.getAttribute('data-errprev'); f.removeAttribute('aria-invalid'); if (pv) f.setAttribute('aria-describedby', pv); else f.removeAttribute('aria-describedby'); f.removeAttribute('data-errid'); f.removeAttribute('data-errprev'); });
+    var key = '', first = null;
+    [].forEach.call(document.querySelectorAll('.err'), function (er, n) {
+      var msg = er.textContent.trim(); if (!msg) return;
+      if (!er.id) er.id = 'err-' + n;
+      var scope = er.closest('.dialog') || document.querySelector('main') || document;
+      for (var i = 0; i < ERR_MAP.length; i++) {
+        if (!ERR_MAP[i][0].test(msg)) continue;
+        var el = scope.querySelector(ERR_MAP[i][1]);
+        if (el) { var pd = el.getAttribute('aria-describedby') || ''; el.setAttribute('data-errprev', pd); el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', (er.id + ' ' + pd).trim()); el.setAttribute('data-errid', er.id); key += msg; if (!first) first = el; break; }
+      }
+    });
+    var wh = document.getElementById('mp-wohint'), wi = document.getElementById('mp-wo');
+    if (wh && wi && !wi.hasAttribute('data-errid')) { if (/not found/i.test(wh.textContent)) wi.setAttribute('aria-invalid', 'true'); else wi.removeAttribute('aria-invalid'); }   // work order number not in SAP
+    var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+    if (first && key !== lastErrKey && !typing) first.focus();   // a new error moves focus to the field to fix (not while the person is typing)
+    lastErrKey = key;
+  }
+  function a11yPass() {   // small accessibility touch-ups applied after every render
+    try {
+      markErrors();
+      var h1 = document.querySelector('main h1');
+      document.title = (h1 ? h1.textContent.trim() + ' · ' : '') + 'MMS';   // each screen gets its own page title
+      [].forEach.call(document.querySelectorAll('table'), function (t) {
+        if (!t.getAttribute('aria-label') && !t.querySelector('caption')) t.setAttribute('aria-label', (h1 ? h1.textContent.trim() : 'Data') + ' table');
+        [].forEach.call(t.querySelectorAll('thead th'), function (th) { if (!th.hasAttribute('scope')) th.setAttribute('scope', 'col'); });
+      });
+      [].forEach.call(document.querySelectorAll('.nav a.on'), function (a) { a.setAttribute('aria-current', 'page'); });
+      document.body.style.overflow = document.querySelector('.overlay') ? 'hidden' : '';   // the page behind a pop-up does not scroll
+    } catch (e) { /* never block the screen */ }
+  }
+  function route() { routeBase(); a11yPass(); }
+  function routeBase() {
     try { routeInner(); } catch (e) {
       app.innerHTML = '<div class="main" style="padding:32px"><div class="card"><h2>This screen could not be shown</h2><p class="muted">' + esc(e && e.message) + '</p><p class="hint">This can happen when data saved by an older version is still in this browser. Reset the demo data to start clean.</p><div class="row"><button type="button" class="btn primary" data-act="reset">Reset demo data</button></div></div></div>';
     }
@@ -1251,7 +1301,7 @@
     } else lastMod = '';
     var d =document.querySelector('.dialog[aria-labelledby="prf-title"], .dialog[aria-labelledby="pra-title"]');
     if (!d) { if (lastDlg && trig) { var tb = document.querySelector(trig); if (tb) tb.focus(); } lastDlg = ''; return; }
-    var key = d.getAttribute('aria-labelledby') + '|' + (ui.pra.rev || '') + '|' + ['edit', 'ret', 'conv', 'cp', 'pr', 'cc', 'cq'].map(function (k) { return ui.pra[k] ? 1 : 0; }).join('');
+    var key = d.getAttribute('aria-labelledby') + '|' + (ui.pra.rev || '') + '|' + ['edit', 'ret', 'conv', 'cp', 'pr', 'cc', 'cq', 'epr'].map(function (k) { return ui.pra[k] ? 1 : 0; }).join('');
     if (key === lastDlg) return; lastDlg = key;
     var el = d.querySelector('input:not([readonly]):not([type=hidden]), select, textarea:not([readonly])') || d.querySelector('.btn.primary'); if (el) el.focus();
   }
@@ -1270,7 +1320,7 @@
     var used = D.prApprovals().filter(function (r) { return r.id !== ui.pra.rev && r.prNo && String(r.prNo) === no && strip(r.prItem) === strip(it); })[0];
     return used ? 'PR ' + no + ' item ' + strip(it) + ' is already linked to ' + used.id + '.' : '';
   }
-  function setPraErr(m) { ui.pra.err = m; var el = document.getElementById('pra-err'); if (el) el.textContent = m; }
+  function setPraErr(m) { ui.pra.err = m; var el = document.getElementById('pra-err'); if (el) el.textContent = m; markErrors(); }
   function rerender() { route(); focusDlg(); }
   var toastTimer = 0;
   function say(msg) {
@@ -1375,8 +1425,10 @@
       if (pb) { e.preventDefault(); pb.click(); }
     }
   });
+  var downOnOverlay = false;   // a drag that starts inside a pop-up (e.g. highlighting text) and ends on the dark background must not close it
+  document.addEventListener('mousedown', function (e) { downOnOverlay = !!(e.target.hasAttribute && e.target.hasAttribute('data-overlay')); });
   document.addEventListener('click', function (e) {
-    if (e.target.hasAttribute && e.target.hasAttribute('data-overlay')) { ui.modal = null; ui.err = ''; ui.prf = { open: false }; ui.pra.rev = ''; rerender(); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute('data-overlay')) { if (!downOnOverlay && e.detail > 0) return; ui.modal = null; ui.err = ''; ui.prf = { open: false }; ui.pra.rev = ''; rerender(); return; }
     var b = e.target.closest && e.target.closest('[data-act]');
     if (b && b.tagName === 'TR' && e.target.closest('a[href]')) return;   // a link inside a clickable row goes to its own page
     if (b && b.tagName === 'TR' && e.detail > 0) { var sl = window.getSelection && window.getSelection(); if (sl && !sl.isCollapsed && String(sl).trim()) return; }   // highlighting text in a row must not open it
@@ -1385,6 +1437,7 @@
     if (ui.pa && ui.pa.fo && !(b && (b.getAttribute('data-act') === 'pa-fo' || b.closest('[data-fmenu]')))) { ui.pa.fo = false; if (!b || b.disabled) { rerender(); return; } }
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act'), id = b.getAttribute('data-id');
+    if (act === 'skip-main') { var mn = document.getElementById('main-content'); if (mn) mn.focus(); return; }
     if (act === 'pra-review' || act.indexOf('pra-m-') === 0) trig = b.closest('[data-pmenu]') ? '[data-act="pra-more"][data-id="' + id + '"]' : '[data-act="pra-review"][data-id="' + id + '"]';
     if (act === 'prf-open') trig = '[data-act="prf-open"]';
     if (act === 'pa-st') { ui.pa.st = ui.pa.st === b.getAttribute('data-v') ? '' : b.getAttribute('data-v'); rerender(); return; }
@@ -1462,6 +1515,23 @@
       if (!picked.length) { ui.pra.err = 'Select at least one item.'; rerender(); return; }
       if (!D.requestPrConversion(id, String(cf.res).trim(), picked.join(', '))) { ui.pra.err = STALE; rerender(); return; } ui.pra = { rev: '', io: '', err: '' }; say('PR conversion requested for ' + id + '.'); return;
     }
+    if (act === 'pra-epr') {
+      var er = D.prApprovals().filter(function (x) { return x.id === id; })[0];
+      if (!er || ['PR Created', 'Converted to PO', 'Delivered'].indexOf(er.status) < 0) { ui.pra.err = STALE; rerender(); return; }
+      ui.pra.epr = true; ui.pra.pf = { no: String(er.prNo), item: String(er.prItem).replace(/^0+/, '') }; ui.pra.err = ''; rerender(); return;
+    }
+    if (act === 'pra-epr-save') {
+      var ep = ui.pra.pf, epn = String(ep.no).trim(), epi = String(ep.item).trim();
+      if (!epn || !epi) { ui.pra.err = 'Enter the PR number and item number.'; rerender(); return; }
+      if (!/^\d{10}$/.test(epn)) { ui.pra.err = 'The PR number must be 10 digits.'; rerender(); return; }
+      if (!/^\d+$/.test(epi)) { ui.pra.err = 'The item number must be numbers only.'; rerender(); return; }
+      var epm = prSapMsg(epn, epi); if (epm) { ui.pra.err = epm; rerender(); return; }
+      var cur0 = D.prApprovals().filter(function (x) { return x.id === id; })[0];
+      if (cur0 && cur0.prNo === epn && String(cur0.prItem).replace(/^0+/, '') === epi.replace(/^0+/, '')) { ui.pra = { rev: '', io: '', err: '' }; rerender(); return; }
+      if (!D.changePr(id, epn, epi)) { ui.pra.err = STALE; rerender(); return; }
+      var cur1 = D.prApprovals().filter(function (x) { return x.id === id; })[0];
+      ui.pra = { rev: '', io: '', err: '' }; say(id + ' updated to PR ' + epn + '_' + epi.replace(/^0+/, '') + '.' + (cur1 && cur1.qtySap ? ' Qty follows SAP: ' + cur1.qtySap.from + ' → ' + cur1.qtySap.to + '.' : '')); return;
+    }
     if (act === 'pra-edit') {
       ui.pra.edit = true;
       if (!isApprover()) { var e0 = D.prApprovals().filter(function (x) { return x.id === id; })[0]; ui.pra.ef = { text: e0.text, qty: e0.qty || '', uom: e0.uom || PRF_UOM[0], long: e0.long || '', price: e0.price != null ? e0.price : (e0.qty ? e0.amount / e0.qty : e0.amount) }; }
@@ -1511,7 +1581,11 @@
     if (act === 'prf-open') { ui.prf = prfFresh(); rerender(); return; }
     if (act === 'prf-close') { ui.prf = { open: false }; rerender(); return; }
     if (act === 'prf-clear') { ui.prf = prfFresh(); rerender(); return; }
-    if (act === 'prf-submit') { var pe = prfSubmit(); if (pe) { ui.prf.err = pe; rerender(); } return; }
+    if (act === 'prf-submit' || act === 'prf-continue') {
+      if (act === 'prf-continue' && ui.prf.dup) { ui.prf.dupOk = ui.prf.dup.mat; ui.prf.dup = null; }
+      var pe = prfSubmit(); if (pe === 'DUP') { ui.prf.err = ''; rerender(); } else if (pe) { ui.prf.err = pe; rerender(); } return;
+    }
+    if (act === 'prf-dup-no') { ui.prf.dup = null; rerender(); return; }
     if (act === 'bell-close') { ui.bell = false; rerender(); return; }
     if (act === 'bell-toggle') { ui.bell = !ui.bell; rerender(); return; }
     if (act === 'bell-all') { bellItems().forEach(function (i) { if (i.kind === 'ap') D.markAlertSeen(i.id); else if (i.kind === 'pra') D.markPraSeen(i.id); else D.markNoticeSeen(i.id); }); rerender(); return; }
@@ -1597,6 +1671,6 @@
     var ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
     rerender();
   });
-  window.addEventListener('hashchange', function (e) { var o = String(e.oldURL || '').split('#')[1]; ui.from = o ? '#' + o : ''; ui.modal = null; ui.err = ''; route(); });
+  window.addEventListener('hashchange', function (e) { var o = String(e.oldURL || '').split('#')[1]; ui.from = o ? '#' + o : ''; ui.modal = null; ui.err = ''; route(); var nh = document.querySelector('main h1'); if (nh) { nh.setAttribute('tabindex', '-1'); nh.focus({ preventScroll: true }); } });   // after moving to another screen, keyboard focus starts at its heading
   route(); desktopAlerts();
 })();
